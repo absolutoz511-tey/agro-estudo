@@ -7,7 +7,7 @@ const DIA = 864e5, hoje = () => Math.floor((Date.now() - new Date().getTimezoneO
 
 /* ---------- memória do aparelho ---------- */
 const CHAVE = 'agro-ingrid-v1';
-const inicial = () => ({ modulo: 7, cartas: {}, quiz: {}, enade: {}, itens: {}, rel: [], notas: {}, nome: '', passos: {}, visto: 0, ultima: '', fonte: 18, tema: '', voz: 1, dias: [] });
+const inicial = () => ({ modulo: 7, cartas: {}, quiz: {}, enade: {}, itens: {}, rel: [], notas: {}, nome: '', passos: {}, visto: 0, ultima: '', fonte: 18, tema: '', voz: 1, dias: [], placar: {}, erros: {}, salvas: {}, hoje: { d: 0, n: 0 }, rodada: null, umToque: false, autoLer: false, vibra: true, meta: 10 });
 let M;
 try { M = Object.assign(inicial(), JSON.parse(localStorage.getItem(CHAVE))); } catch { M = inicial(); }
 function salvar() {
@@ -30,7 +30,7 @@ function marcarCarta(k, lembrou) {
   estudou();
 }
 /* cada pergunta: o[0] é a certa, x explica a certa, w explica cada errada */
-const cartasDe = id => D[id].c.map((c, i) => ({ k: id + ':' + i, d: id, p: c[0], r: c[1], x: c[2], o: [c[1], ...c[3].map(e => e[0])], w: c[3].map(e => e[1]) }));
+const cartasDe = id => D[id].c.map((c, i) => ({ k: id + ':' + i, d: id, p: c[0], r: c[1], x: c[2], o: [c[1], ...c[3].map(e => e[0])], w: c[3].map(e => e[1]), dica: c[4], campo: c[5] }));
 const quizDe = id => D[id].q.map((q, i) => ({ k: id + ':' + i, d: id, quiz: true, ...q }));
 function registrar(q, ok) {
   if (!q.quiz) return marcarCarta(q.k, ok);
@@ -54,13 +54,13 @@ function parar() {
 }
 function falar(partes, rotulo, pausa = 0) {
   if (!window.speechSynthesis) return alert('Este navegador não tem voz. Tente no Chrome ou no Safari.');
-  parar(); fila = [...partes]; falando = true; player.hidden = false;
+  parar(); rotuloVoz(); fila = [...partes]; falando = true; player.hidden = false;
   document.getElementById('player-txt').textContent = '🔊 ' + rotulo;
   const proxima = () => {
     if (!falando) return;
     const item = fila.shift();
     if (!item) return parar();
-    const u = new SpeechSynthesisUtterance(item.t.replace(/⇌/g, ' em equilíbrio com ').replace(/→/g, ' vira '));
+    const u = new SpeechSynthesisUtterance([['⇌', ' em equilíbrio com '], ['→', ' vira '], ['≥', ' maior ou igual a '], ['≤', ' menor ou igual a '], ['²', ' ao quadrado '], ['³', ' ao cubo '], ['×', ' vezes '], ['÷', ' dividido por '], ['−', ' menos '], ['OH⁻', 'O H negativo']].reduce((t, [a, b]) => t.split(a).join(b), item.t));
     u.lang = 'pt-BR'; u.rate = M.voz;
     const voz = speechSynthesis.getVoices().find(v => /pt[-_]BR/i.test(v.lang));
     if (voz) u.voice = voz;
@@ -72,44 +72,137 @@ function falar(partes, rotulo, pausa = 0) {
   proxima();
 }
 document.getElementById('player-parar').onclick = parar;
+const botaoVoz = document.getElementById('player-voz');
+const rotuloVoz = () => botaoVoz.textContent = String(M.voz).replace('.', ',') + '×';
+botaoVoz.onclick = () => { const v = [.8, .9, 1, 1.15, 1.3]; M.voz = v[(v.indexOf(M.voz) + 1) % v.length]; salvar(); rotuloVoz(); };
 
 /* ---------- peças de tela ---------- */
 let acoes = {};
 tela.addEventListener('click', e => { if (e.target.matches('img.q')) return void e.target.parentElement.classList.toggle('zoom'); const b = e.target.closest('[data-a]'); if (b) acoes[b.dataset.a]?.(b); });
-const mostrar = (html, a = {}) => { acoes = a; tela.innerHTML = html; };
+const mostrar = (html, a = {}) => { acoes = a; teclas = null; document.body.classList.remove('jogando'); tela.innerHTML = html; };
 const barra = p => `<div class="barra" role="progressbar" aria-valuenow="${p}"><i style="width:${p}%"></i></div>`;
 
-/* ---------- jogos: perguntas, V ou F, ligar, ordenar ---------- */
+/* ---------- a rodada de perguntas ---------- */
 const analise = (ok, titulo, porque) => `<div class="ana ${ok ? 'ok' : ''}"><b>${titulo}</b><span>${esc(porque)}</span></div>`;
-function perguntas(alvo, lista, { fim = '', aoFim } = {}) {
-  let i = 0, certas = 0, ops, resp = null, erradas = [];
+const chaveQ = q => q.quiz ? 'q/' + q.k : q.k;
+const todas = () => Object.keys(D).flatMap(id => [...cartasDe(id), ...quizDe(id)]);
+const LETRAS = 'ABCD';
+const extras = q => `${q.dica ? `<div class="bloco-x dica"><b>💡 Para lembrar</b><span>${esc(q.dica)}</span></div>` : ''}${q.campo ? `<div class="bloco-x campo"><b>🌱 No campo</b><span>${esc(q.campo)}</span></div>` : ''}`;
+let teclas = null;
+document.addEventListener('keydown', e => {
+  if (!teclas || e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (e.key === 'Enter' && /^(BUTTON|A|SUMMARY)$/.test(e.target.tagName)) return;
+  teclas(e);
+});
+function anotar(q, ok) {
+  const k = chaveQ(q), p = M.placar[q.d] || [0, 0];
+  M.placar[q.d] = [p[0] + (ok ? 1 : 0), p[1] + 1];
+  if (ok) delete M.erros[k]; else M.erros[k] = (M.erros[k] || 0) + 1;
+  if (M.hoje.d !== hoje()) M.hoje = { d: hoje(), n: 0 };
+  M.hoje.n++;
+  registrar(q, ok);
+  salvar();
+}
+function perguntas(alvo, lista, { fim = '', aoFim, chave = '' } = {}) {
+  let i = 0, certas = 0, seguidas = 0, erradas = [], ops, sel = null, resp = null, retomada = false;
+  const g = chave && M.rodada;
+  if (g && g.chave === chave && g.i > 0 && g.i < g.ks.length) {
+    const mapa = new Map(todas().map(q => [chaveQ(q), q]));
+    if (g.ks.every(k => mapa.has(k))) { lista = g.ks.map(k => mapa.get(k)); i = g.i; certas = g.certas; erradas = g.erradas.map(k => mapa.get(k)).filter(Boolean); retomada = true; }
+  }
+  const guardar = proximo => { if (!chave) return; M.rodada = proximo < lista.length ? { chave, ks: lista.map(chaveQ), i: proximo, certas, erradas: erradas.map(chaveQ) } : null; salvar(); };
+  const irTopo = () => window.scrollTo(0, 0);
+  const resultado = () => {
+    teclas = null; document.body.classList.remove('jogando'); aoFim?.();
+    const pct = Math.round(100 * certas / (lista.length || 1));
+    const frase = pct === 100 ? 'Tudo certo. Pode seguir em frente.' : pct >= 70 ? 'Muito bem. Falta acertar só alguns pontos.' : pct >= 40 ? 'Está no caminho. Releia os erros e refaça.' : 'Assunto novo é assim mesmo. Leia as explicações com calma e tente de novo.';
+    alvo.innerHTML = `<div class="carta destaque centro"><p class="nota-final">${pct}%</p><h3>${certas} de ${lista.length} certas</h3><p>${frase}</p></div>
+      ${erradas.length ? `<button class="btn pri bloco" data-a="refazer">${erradas.length === 1 ? 'Refazer a que errei' : `Refazer só as ${erradas.length} que errei`}</button>` : ''}${fim}
+      ${erradas.length ? '<h2>Onde você errou</h2><p class="fraco">Toque para abrir a explicação.</p>' + erradas.map(e => `<details class="carta erro-item"><summary>${esc(e.p)}</summary>${analise(true, '✓ Certa: ' + esc(e.o[0]), e.x)}${extras(e)}</details>`).join('') : ''}`;
+    irTopo();
+  };
+  const explicacao = (q, certa) => {
+    const marcou = resp >= 0 ? ops[resp] : null, ok = marcou === 0;
+    const titulo = ok ? `✅ Acertou!${seguidas > 1 ? ` <small>${seguidas} seguidas</small>` : ''}` : resp < 0 ? '📘 Sem problema, vamos aprender' : '❌ Ainda não';
+    const outras = ops.map((o, n) => ({ o, n })).filter(z => z.o !== 0 && z.n !== resp);
+    return `<div class="veredito ${ok ? 'ok' : ''}" id="retorno" tabindex="-1" role="status">${titulo}</div>
+      ${!ok && resp >= 0 ? `<div class="bloco-x sua"><b>Por que a ${LETRAS[resp]} não é</b><span>${esc(q.w[marcou - 1])}</span></div>` : ''}
+      <div class="bloco-x certa-x"><b>${ok ? 'Por que está certa' : `A certa é a ${LETRAS[certa]}: ${esc(q.o[0])}`}</b><span>${esc(q.x)}</span></div>
+      ${extras(q)}
+      <details class="outras"><summary>Por que as outras ${outras.length} não são</summary>${outras.map(z => `<div class="bloco-x"><b>${LETRAS[z.n]}) ${esc(q.o[z.o])}</b><span>${esc(q.w[z.o - 1])}</span></div>`).join('')}</details>
+      <button class="btn bloco" data-a="ouvirx">🔊 Ouvir a explicação</button>`;
+  };
   const desenha = () => {
     const q = lista[i];
-    if (!q) {
-      aoFim?.();
-      alvo.innerHTML = `<div class="carta destaque"><h3>${certas} de ${lista.length} certas 🌱</h3>
-        <p>${erradas.length ? 'As que você errou estão logo abaixo e voltam na revisão.' : 'Você acertou todas!'}</p>
-        ${erradas.length ? '<button class="btn pri bloco" data-a="refazer">Refazer só as que errei</button>' : ''}${fim}</div>
-        ${erradas.length ? '<h2>Onde você errou</h2>' + erradas.map(e => `<div class="carta"><p><b>${esc(e.p)}</b></p>${analise(true, 'Certa: ' + esc(e.o[0]), e.x)}</div>`).join('') : ''}`;
-      return;
-    }
+    if (!q) return resultado();
+    document.body.classList.add('jogando');
     ops ||= mistura(q.o.map((_, n) => n));
-    const certa = ops.indexOf(0), ok = resp != null && ops[resp] === 0;
-    alvo.innerHTML = `<p class="passo">Pergunta ${i + 1} de ${lista.length}</p>${barra(Math.round(100 * i / lista.length))}
-      <div class="carta"><button class="ouvir" data-a="ouvirq" aria-label="Ouvir">🔊</button><p><b>${esc(q.p)}</b></p>
-      ${ops.map((o, n) => `<button class="op ${resp == null ? '' : o === 0 ? 'certa' : n === resp ? 'errada' : ''}" data-a="resp" data-n="${n}">${'ABCD'[n]}) ${esc(q.o[o])}</button>`).join('')}
-      ${resp == null ? '<p class="fraco">Toque na resposta. Pode chutar: o erro também ensina.</p>'
-        : `<p class="resultado" id="retorno">${ok ? '✅ Acertou!' : '❌ Errado. A certa é a letra ' + 'ABCD'[certa] + '.'}</p>
-        ${ops.map((o, n) => analise(o === 0, `${'ABCD'[n]}) ${o === 0 ? 'Certa' : 'Errada'}${n === resp ? ' · você marcou' : ''}`, o === 0 ? q.x : q.w[o - 1])).join('')}
-        <button class="btn pri bloco" data-a="prox">${i === lista.length - 1 ? 'Ver resultado' : 'Próxima'} →</button>`}</div>
-      <p class="fraco">${esc(D[q.d].nome)} · pergunta e explicação escritas por IA</p>`;
+    const certa = ops.indexOf(0), salva = !!M.salvas[chaveQ(q)], respondida = resp != null;
+    alvo.innerHTML = `${retomada ? '<div class="aviso">Você continuou de onde parou. <button class="btn" data-a="zerar">Começar de novo</button></div>' : ''}
+      <div class="topo-q"><span class="passo">Pergunta ${i + 1} de ${lista.length}</span><span class="placar" aria-label="${certas} certas e ${erradas.length} erradas"><b class="v">✓ ${certas}</b> <b class="x">✗ ${erradas.length}</b></span></div>
+      ${barra(Math.round(100 * (i + (respondida ? 1 : 0)) / lista.length))}
+      <div class="ferr"><span class="tag">${ICONE[q.d]} ${esc(D[q.d].nome)}</span><button data-a="menor" aria-label="Diminuir a letra">A−</button><button data-a="maior" aria-label="Aumentar a letra">A+</button><button data-a="salva" aria-pressed="${salva}" aria-label="Salvar esta pergunta">${salva ? '⭐' : '☆'}</button><button data-a="ouvirq" aria-label="Ouvir a pergunta">🔊</button></div>
+      <p class="enunciado" id="enun">${esc(q.p)}</p>
+      <div role="radiogroup" aria-labelledby="enun">${ops.map((o, n) => {
+        const cl = !respondida ? (n === sel ? 'marcada' : '') : o === 0 ? 'certa' : n === resp ? 'errada' : 'apagada';
+        const selo = !respondida ? '' : o === 0 ? '<em>✓ certa</em>' : n === resp ? '<em>✗ sua</em>' : '';
+        return `<button class="op alt ${cl}" role="radio" aria-checked="${n === (respondida ? resp : sel)}" data-a="marca" data-n="${n}" ${respondida ? 'disabled' : ''}><i>${LETRAS[n]}</i><span>${esc(q.o[o])}</span>${selo}</button>`; }).join('')}</div>
+      ${respondida ? explicacao(q, certa) : ''}
+      <div class="acao">${respondida
+        ? `<button class="btn pri bloco" data-a="prox">${i === lista.length - 1 ? 'Ver resultado' : 'Próxima pergunta'} →</button>`
+        : `<button class="btn" data-a="naosei">Não sei</button><button class="btn pri" data-a="confirma" ${sel == null ? 'disabled' : ''}>${sel == null ? 'Escolha uma' : 'Confirmar ' + LETRAS[sel]}</button>`}</div>
+      ${respondida ? '<p class="fraco">Pergunta e explicação escritas por IA. Na dúvida, confira com o professor.</p>' : ''}`;
   };
+  const marcar = n => {
+    if (resp != null) return;
+    sel = n;
+    if (M.umToque) return confirmar();
+    alvo.querySelectorAll('.alt').forEach((b, k) => { b.classList.toggle('marcada', k === n); b.setAttribute('aria-checked', k === n); });
+    const c = alvo.querySelector('[data-a=confirma]'); c.disabled = false; c.textContent = 'Confirmar ' + LETRAS[n];
+  };
+  const confirmar = (valor = sel) => {
+    if (resp != null || valor == null) return;
+    parar(); resp = valor; retomada = false;
+    const q = lista[i], ok = resp >= 0 && ops[resp] === 0;
+    if (ok) { certas++; seguidas++; } else { seguidas = 0; erradas.push(q); if (M.vibra) navigator.vibrate?.(120); }
+    anotar(q, ok); guardar(i + 1); desenha();
+    const r = document.getElementById('retorno'); r.focus({ preventScroll: true }); r.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (M.autoLer) lerExplicacao();
+  };
+  const lerPergunta = () => falar([{ t: lista[i].p }, ...ops.map((o, n) => ({ t: 'Letra ' + LETRAS[n] + '. ' + lista[i].o[o] }))], 'Pergunta');
+  const lerExplicacao = () => { const q = lista[i], marcou = resp >= 0 ? ops[resp] : 0; falar([...(marcou ? [{ t: 'Por que a sua não é. ' + q.w[marcou - 1] }] : []), { t: 'A resposta certa é: ' + q.o[0] + '. ' + q.x }, { t: 'Para lembrar. ' + (q.dica || '') }, { t: 'No campo. ' + (q.campo || '') }], 'Explicação'); };
+  const seguir = () => { if (resp == null) return; parar(); i++; ops = null; sel = null; resp = null; desenha(); irTopo(); };
+  const letra = d => { M.fonte = Math.min(23, Math.max(15, M.fonte + d)); salvar(); aplicarAparencia(); };
   Object.assign(acoes, {
-    resp: b => { if (resp != null) return; resp = +b.dataset.n; const q = lista[i], ok = ops[resp] === 0; if (ok) certas++; else erradas.push(q); registrar(q, ok); desenha(); document.getElementById('retorno').scrollIntoView({ block: 'nearest' }); },
-    prox: () => { parar(); i++; ops = null; resp = null; desenha(); window.scrollTo(0, 0); },
-    refazer: () => { lista = mistura(erradas); erradas = []; i = 0; certas = 0; ops = null; resp = null; desenha(); window.scrollTo(0, 0); },
-    ouvirq: () => falar([{ t: lista[i].p }, ...ops.map((o, n) => ({ t: 'Letra ' + 'ABCD'[n] + '. ' + lista[i].o[o] }))], 'Pergunta') });
+    marca: b => marcar(+b.dataset.n),
+    confirma: () => confirmar(),
+    naosei: () => confirmar(-1),
+    prox: seguir,
+    menor: () => letra(-1), maior: () => letra(1),
+    salva: b => { const k = chaveQ(lista[i]); if (M.salvas[k]) delete M.salvas[k]; else M.salvas[k] = 1; salvar(); const s = !!M.salvas[k]; b.textContent = s ? '⭐' : '☆'; b.setAttribute('aria-pressed', s); },
+    ouvirq: lerPergunta, ouvirx: lerExplicacao,
+    zerar: () => { M.rodada = null; salvar(); lista = mistura(lista); i = certas = seguidas = 0; erradas = []; ops = null; sel = resp = null; retomada = false; desenha(); irTopo(); },
+    refazer: () => { lista = mistura(erradas); erradas = []; i = certas = seguidas = 0; ops = null; sel = resp = null; desenha(); irTopo(); } });
+  teclas = e => {
+    const n = 'abcd'.indexOf(e.key.toLowerCase()), m = '1234'.indexOf(e.key);
+    if (n >= 0 || m >= 0) marcar(n >= 0 ? n : m);
+    else if (e.key === 'Enter') resp == null ? confirmar() : seguir();
+  };
   desenha();
+}
+
+/* ---------- desempenho e listas guardadas ---------- */
+const desempenho = () => Object.entries(M.placar).filter(([id, v]) => D[id] && v[1]).map(([id, v]) => ({ id, certas: v[0], total: v[1], pct: Math.round(100 * v[0] / v[1]) })).sort((a, b) => a.pct - b.pct || b.total - a.total);
+function telaDesempenho() {
+  const l = desempenho(), t = l.reduce((s, x) => s + x.total, 0), c = l.reduce((s, x) => s + x.certas, 0);
+  if (!t) return mostrar('<p class="centro">Ainda não há respostas. Faça a primeira rodada em qualquer matéria.</p><a class="btn pri bloco" href="#/curso">Escolher matéria</a>');
+  mostrar(`<div class="carta destaque centro"><p class="nota-final">${Math.round(100 * c / t)}%</p><p>${c} ${c === 1 ? 'acerto' : 'acertos'} em ${t} ${t === 1 ? 'resposta' : 'respostas'} · ${sequencia()} ${sequencia() === 1 ? 'dia seguido' : 'dias seguidos'}</p></div>
+    <a class="btn pri bloco" href="#/d/${l[0].id}/praticar">Treinar a mais fraca: ${esc(D[l[0].id].nome)}</a>
+    <h2>Por matéria, da mais fraca para a mais forte</h2>${l.map(x => `<a class="materia" style="${COR(x.id)}" href="#/d/${x.id}"><span class="ico">${ICONE[x.id]}</span><span class="txt"><b>${esc(D[x.id].nome)}</b><small>${x.certas} de ${x.total} · ${x.pct}%</small>${barra(x.pct)}</span><span class="seta">›</span></a>`).join('')}`);
+}
+function lerArquivoDe(tipo) {
+  const mapa = tipo === 'salvas' ? M.salvas : M.erros;
+  return todas().filter(q => mapa[chaveQ(q)]).sort((a, b) => (M.erros[chaveQ(b)] || 0) - (M.erros[chaveQ(a)] || 0));
 }
 function verdadeiroFalso(alvo, id) {
   const lista = mistura(cartasDe(id)).map(c => {
@@ -123,10 +216,10 @@ function verdadeiroFalso(alvo, id) {
     alvo.innerHTML = `<p class="passo">Verdadeiro ou falso ${i + 1} de ${lista.length}</p><div class="carta"><p class="fraco">${esc(c.p)}</p><p><b>${esc(c.o[c.n])}</b></p>
       ${dada == null ? '<div class="linha"><button class="btn" data-a="v">Verdadeiro</button><button class="btn" data-a="f">Falso</button></div>'
         : `<p class="resultado">${dada === c.certo ? '✅ Acertou.' : '❌ Errado.'} A frase é ${c.certo ? 'verdadeira' : 'falsa'}.</p>
-        ${c.certo ? '' : analise(false, 'Por que está errada', c.w[c.n - 1])}${analise(true, 'Certa: ' + esc(c.r), c.x)}
+        ${c.certo ? '' : analise(false, 'Por que está errada', c.w[c.n - 1])}${analise(true, 'Certa: ' + esc(c.r), c.x)}${extras(c)}
         <button class="btn pri bloco" data-a="segue">Próxima →</button>`}</div>`;
   };
-  const dar = v => { dada = v; const c = lista[i]; if (v === c.certo) ok++; registrar(c, v === c.certo); desenha(); };
+  const dar = v => { dada = v; const c = lista[i]; if (v === c.certo) ok++; anotar(c, v === c.certo); desenha(); };
   Object.assign(acoes, { v: () => dar(true), f: () => dar(false), segue: () => { i++; dada = null; desenha(); } });
   desenha();
 }
@@ -249,6 +342,10 @@ function boasVindas() {
     <button class="btn pri bloco" data-a="ok">Começar</button><p class="fraco centro">Dá para mudar depois.</p>`,
     { ok: () => { M.modulo = +document.getElementById('mod').value; M.nome = document.getElementById('nome').value.trim().slice(0, 60); M.visto = 1; salvar(); telaHoje(); window.scrollTo(0, 0); } });
 }
+function metaDoDia() {
+  const n = M.hoje.d === hoje() ? M.hoje.n : 0;
+  return `<div class="meta"><span>${n >= M.meta ? '🎉 Meta de hoje cumprida' : `Meta de hoje: ${n} de ${M.meta} perguntas`}</span>${barra(Math.min(100, Math.round(100 * n / M.meta)))}</div>`;
+}
 function telaHoje() {
   if (!M.visto) return boasVindas();
   const mod = C.modulos[M.modulo - 1], n = vencidas().length;
@@ -256,8 +353,10 @@ function telaHoje() {
   const p = proximoPasso(id) || PASSOS[3];
   const h = new Date().getHours(), s = sequencia();
   mostrar(`<p class="ola">${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}, Ingrid 🌱${s > 1 ? ` <span class="fraco">· ${s} dias seguidos</span>` : ''}</p>
+    ${metaDoDia()}
     <a class="agora" href="#/d/${id}/${p[0]}"><small>Continue daqui</small><b>${ICONE[id]} ${esc(D[id].nome)}</b><span>${p[1]} ${p[2]} →</span></a>
     ${n ? `<a class="btn bloco" href="#/treinar/revisao">🔁 Revisar o que errei ou está na hora (${n})</a>` : ''}
+    <div class="grade tres"><a class="atalho" href="#/treinar/erros"><span>🩹</span>Meus erros (${Object.keys(M.erros).length})</a><a class="atalho" href="#/treinar/salvas"><span>⭐</span>Salvas (${Object.keys(M.salvas).length})</a><a class="atalho" href="#/desempenho"><span>📈</span>Meu desempenho</a></div>
     <h2>Suas matérias agora</h2>${mod.d.map(cartaDisc).join('')}
     <p class="centro"><a href="#/curso">Ver todas as matérias do curso</a></p>
     <h2>Anotar no campo</h2><div class="grade"><a class="atalho" href="#/ficha/solo"><span>🟤</span>Ficha de solo</a><a class="atalho" href="#/ficha/inseto"><span>🐞</span>Ficha de inseto</a></div>
@@ -321,11 +420,11 @@ function telaDisc(id, aba, modo) {
     alvo.innerHTML = `${figura(id)}${d.e.map(esquema).join('')}<button class="btn pri bloco" data-a="visto">Entendi os desenhos ✓</button><div id="depois"></div>`;
     acoes.visto = b => { concluir(id, 'ver'); b.hidden = true; document.getElementById('depois').innerHTML = botaoSeguinte(id, 'ver'); };
   } else if (aba === 'cartoes') {
-    perguntas(alvo, mistura(cartasDe(id)), { fim: botaoSeguinte(id, 'cartoes'), aoFim: () => concluir(id, 'cartoes') });
+    perguntas(alvo, mistura(cartasDe(id)), { chave: id + '/cartoes', fim: botaoSeguinte(id, 'cartoes'), aoFim: () => concluir(id, 'cartoes') });
   } else if (aba === 'praticar') {
     const jogos = [['vf', '⚖️', 'Verdadeiro ou falso'], ['ligar', '🔗', 'Ligar pares'], ['ordem', '🔢', 'Pôr em ordem']];
     if (!modo) {
-      perguntas(alvo, mistura(quizDe(id)), { aoFim: () => concluir(id, 'praticar'), fim: `${botaoSeguinte(id, 'praticar')}<h2>Outros jeitos de treinar</h2><div class="grade">${jogos.map(j => `<a class="atalho" href="#/d/${id}/praticar/${j[0]}"><span>${j[1]}</span>${j[2]}</a>`).join('')}</div>` });
+      perguntas(alvo, mistura(quizDe(id)), { chave: id + '/praticar', aoFim: () => concluir(id, 'praticar'), fim: `${botaoSeguinte(id, 'praticar')}<h2>Outros jeitos de treinar</h2><div class="grade">${jogos.map(j => `<a class="atalho" href="#/d/${id}/praticar/${j[0]}"><span>${j[1]}</span>${j[2]}</a>`).join('')}</div>` });
     } else {
       ({ vf: () => verdadeiroFalso(alvo, id), ligar: () => ligar(alvo, id), ordem: () => ordenar(alvo, id) })[modo]?.();
       alvo.insertAdjacentHTML('afterend', `<a class="btn bloco" href="#/d/${id}">Voltar para a matéria</a>`);
@@ -358,11 +457,14 @@ function telaDisc(id, aba, modo) {
 }
 
 /* ---------- revisão ---------- */
-function telaTreinar() {
+function telaTreinar(tipo = 'revisao') {
   mostrar('<div id="jogo"></div>');
-  let lista = vencidas();
+  let lista = tipo === 'salvas' || tipo === 'erros' ? lerArquivoDe(tipo) : vencidas();
+  if (!lista.length && tipo === 'salvas') return mostrar('<p class="centro">Nenhuma pergunta salva. Toque na estrela ☆ durante uma pergunta.</p><a class="btn pri bloco" href="#/hoje">Voltar ao início</a>');
+  if (!lista.length && tipo === 'erros') return mostrar('<p class="centro">Nenhum erro pendente. 🌱</p><a class="btn pri bloco" href="#/hoje">Voltar ao início</a>');
   if (!lista.length) lista = C.modulos[M.modulo - 1].d.flatMap(cartasDe);
-  perguntas(document.getElementById('jogo'), mistura(lista).slice(0, 10), { fim: '<a class="btn bloco" href="#/hoje">Voltar ao início</a>' });
+  lista = tipo === 'revisao' ? mistura(lista).slice(0, M.meta) : mistura(lista.slice(0, 20));
+  perguntas(document.getElementById('jogo'), lista, { chave: 'treinar/' + tipo, fim: '<a class="btn bloco" href="#/hoje">Voltar ao início</a>' });
 }
 
 /* ---------- ENADE ---------- */
@@ -381,18 +483,25 @@ function telaEnade(ano = '2023', parte = 'esp') {
     <a class="btn pri bloco" href="#/q/${livre.id}">▶ Responder a próxima</a>
     <p class="fraco centro">Ou escolha o número:</p><div class="numeros">${qs.map(q => `<a class="${marcaQ(q)}" href="#/q/${q.id}">${q.disc ? 'D' : ''}${+q.id.slice(-2)}</a>`).join('')}</div>`);
 }
+const cobra = q => C.coment[q.id]?.k ? `<div class="bloco-x dica"><b>🎯 O que a questão cobra</b><span>${esc(C.coment[q.id].k)}</span></div>` : '';
 function comentario(q, marcada) {
   const c = C.coment[q.id];
   const nota = '<p class="fraco">Explicação escrita por IA para estudo, conferida com o gabarito. Não é do Inep.</p>';
-  if (c.x) return `<div class="aviso">${esc(c.x)}</div>`;
+  if (c.x) return `<div class="aviso">${esc(c.x)}</div>${cobra(q)}`;
+  const acertou = marcada === q.g;
   if (c.s) {
-    const meus = c.s['ABCDE'.indexOf(marcada)].split(',');
-    return `<h3>Frase por frase</h3>${c.i.map(([n, v, t]) => analise(v, `${n} · ${v ? 'Certa' : 'Errada'}${v && !meus.includes(n) ? ' · você deixou de fora' : !v && meus.includes(n) ? ' · você marcou como certa' : ''}`, t)).join('')}
-      <p><b>Certas: ${c.s['ABCDE'.indexOf(q.g)].replace(/,/g, ', ')}. Por isso a letra é ${q.g}.</b> Você marcou ${marcada} (${meus.join(', ')}).</p>${nota}`;
+    const meus = c.s['ABCDE'.indexOf(marcada)].split(','), certas = c.s['ABCDE'.indexOf(q.g)].split(',');
+    const frase = ([n, v, t]) => analise(v, `${n} · ${v ? '✓ Certa' : '✗ Errada'}${v && !meus.includes(n) ? ' · você deixou de fora' : !v && meus.includes(n) ? ' · você marcou como certa' : ''}`, t);
+    const trocadas = c.i.filter(([n]) => meus.includes(n) !== certas.includes(n)), resto = c.i.filter(x => !trocadas.includes(x));
+    return `${cobra(q)}<div class="bloco-x certa-x"><b>Certas: ${certas.join(', ')} → letra ${q.g}</b><span>Você marcou ${marcada} (${meus.join(', ')}).</span></div>
+      ${trocadas.length ? '<h3>Onde a sua resposta se perdeu</h3>' + trocadas.map(frase).join('') + (resto.length ? `<details class="outras"><summary>Ver as outras ${resto.length} frases</summary>${resto.map(frase).join('')}</details>` : '') : '<h3>Frase por frase</h3>' + resto.map(frase).join('')}${nota}`;
   }
-  if (c.i) return `<h3>Uma de cada vez</h3>${c.i.map(([n, v, t]) => analise(v, `Asserção ${n} · ${v ? 'Verdadeira' : 'Falsa'}`, t)).join('')}
-    ${c.f ? `<p>${esc(c.f)}</p>` : ''}<p><b>A letra certa é ${q.g}.</b> Você marcou ${marcada}.</p>${nota}`;
-  return `<h3>Letra por letra</h3>${'ABCDE'.split('').map(l => analise(l === q.g, `${l}) ${l === q.g ? 'Certa' : 'Errada'}${l === marcada ? ' · você marcou' : ''}`, c.a[l])).join('')}${nota}`;
+  if (c.i) return `${cobra(q)}<div class="bloco-x certa-x"><b>A letra certa é ${q.g}</b><span>Você marcou ${marcada}.</span></div><h3>Uma de cada vez</h3>${c.i.map(([n, v, t]) => analise(v, `Asserção ${n} · ${v ? '✓ Verdadeira' : '✗ Falsa'}`, t)).join('')}
+    ${c.f ? `<div class="bloco-x"><b>Como elas se ligam</b><span>${esc(c.f)}</span></div>` : ''}${nota}`;
+  const outras = [...'ABCDE'].filter(l => l !== q.g && l !== marcada);
+  return `${cobra(q)}${acertou ? '' : `<div class="bloco-x sua"><b>Por que a ${marcada} não é</b><span>${esc(c.a[marcada])}</span></div>`}
+    <div class="bloco-x certa-x"><b>${acertou ? 'Por que está certa' : 'A certa é a ' + q.g}</b><span>${esc(c.a[q.g])}</span></div>
+    <details class="outras"><summary>Por que as outras ${outras.length} não são</summary>${outras.map(l => `<div class="bloco-x"><b>${l})</b><span>${esc(c.a[l])}</span></div>`).join('')}</details>${nota}`;
 }
 function conferirDiscursiva(q) {
   const itens = C.coment[q.id].d, meus = M.itens[q.id] || [];
@@ -415,15 +524,15 @@ function telaQuestao(id) {
   const desenha = () => {
     const r = M.enade[id];
     let resposta;
-    if (q.disc) resposta = `<label for="disc">Minha resposta</label><textarea id="disc">${esc(r)}</textarea>${conferirDiscursiva(q)}<details class="carta"><summary>Ver a resposta oficial esperada</summary>${ano.padrao.map(p => `<div class="rolar"><img class="q" loading="lazy" src="${p}" alt="Padrão de resposta oficial do Inep"></div>`).join('')}</details>`;
+    if (q.disc) resposta = `${cobra(q)}<label for="disc">Minha resposta</label><textarea id="disc">${esc(r)}</textarea>${conferirDiscursiva(q)}<details class="carta"><summary>Ver a resposta oficial esperada</summary>${ano.padrao.map(p => `<div class="rolar"><img class="q" loading="lazy" src="${p}" alt="Padrão de resposta oficial do Inep"></div>`).join('')}</details>`;
     else if (q.g === 'ANULADA') resposta = comentario(q);
     else resposta = `<p class="passo">Qual a sua resposta?</p><div class="letras">${'ABCDE'.split('').map(l => `<button class="${r == null ? '' : l === q.g ? 'certa' : l === r ? 'errada' : ''}" data-a="marca" data-l="${l}">${l}</button>`).join('')}</div>
-      ${r == null ? '' : `<p class="resultado">${r === q.g ? '✅ Acertou!' : '❌ Errado. A certa é a ' + q.g + '.'} <button class="btn" data-a="refaz">Refazer</button></p>${comentario(q, r)}`}`;
+      ${r == null ? '' : `<div class="veredito ${r === q.g ? 'ok' : ''}" id="retorno" tabindex="-1" role="status">${r === q.g ? '✅ Acertou!' : '❌ Ainda não. A certa é a ' + q.g + '.'}</div>${comentario(q, r)}<button class="btn bloco" data-a="refaz">Refazer esta questão</button>`}`;
     mostrar(`<p class="passo">${nomeQ(q)}</p>${q.img.map(p => `<div class="rolar"><img class="q" src="${p}" alt="${nomeQ(q)}, imagem do caderno original"></div>`).join('')}
       <p class="fraco centro">🔍 Toque na imagem para aumentar</p>${resposta}
       ${prox ? `<a class="btn ${r != null || q.disc || q.g === 'ANULADA' ? 'pri' : ''} bloco" href="#/q/${prox.id}" data-troca>Próxima questão →</a>` : ''}
       <p class="fraco centro">Fonte: Inep. <a href="${ano.urls[0]}" target="_blank" rel="noopener">Prova</a> · <a href="${ano.urls[1]}" target="_blank" rel="noopener">Gabarito</a> · <a href="${ano.urls[2]}" target="_blank" rel="noopener">Padrão</a></p>`,
-      { marca: b => { if (M.enade[id] != null) return; M.enade[id] = b.dataset.l; estudou(); desenha(); }, refaz: () => { delete M.enade[id]; salvar(); desenha(); } });
+      { marca: b => { if (M.enade[id] != null) return; M.enade[id] = b.dataset.l; estudou(); desenha(); document.getElementById('retorno').scrollIntoView({ block: 'start', behavior: 'smooth' }); }, refaz: () => { delete M.enade[id]; salvar(); desenha(); } });
     const t = document.getElementById('disc');
     if (t) { t.oninput = () => { M.enade[id] = t.value; salvar(); }; ligarDiscursiva(q); }
   };
@@ -537,6 +646,11 @@ function telaMais() {
       <label for="fonte">Tamanho da letra</label><input id="fonte" type="range" min="15" max="23" value="${M.fonte}">
       <label for="tema">Tema</label><select id="tema">${[['', 'Igual ao do celular'], ['claro', 'Claro'], ['escuro', 'Escuro']].map(o => `<option value="${o[0]}" ${M.tema === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>
       <label for="voz">Velocidade da voz</label><select id="voz">${[.8, .9, 1, 1.15, 1.3].map(v => `<option value="${v}" ${M.voz === v ? 'selected' : ''}>${String(v).replace('.', ',')}×</option>`).join('')}</select></div>
+    <div class="carta"><h3>Como eu quero responder</h3>
+      <label class="item"><input type="checkbox" id="umToque" ${M.umToque ? 'checked' : ''}> <span>Responder com um toque só (sem o botão Confirmar)</span></label>
+      <label class="item"><input type="checkbox" id="autoLer" ${M.autoLer ? 'checked' : ''}> <span>Ler a explicação em voz alta sozinho</span></label>
+      <label class="item"><input type="checkbox" id="vibra" ${M.vibra ? 'checked' : ''}> <span>Vibrar quando eu errar (só em alguns celulares)</span></label>
+      <label for="meta">Meta de perguntas por dia</label><select id="meta">${[5, 10, 20, 30].map(v => `<option ${M.meta === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
     <div class="carta"><h3>Guardar meu progresso</h3><p class="fraco">Tudo fica só neste aparelho. Faça um backup de vez em quando.</p>
       <button class="btn bloco" data-a="exportar">Baixar backup</button><label for="volta">Restaurar backup</label><input id="volta" type="file" accept=".json,application/json"></div>
     <div class="carta"><h3>Instalar no celular</h3><p>No Android (Chrome): menu ⋮ → <b>Adicionar à tela inicial</b>. No iPhone (Safari): botão compartilhar → <b>Adicionar à Tela de Início</b>.</p></div>`,
@@ -545,6 +659,8 @@ function telaMais() {
   document.getElementById('nome').oninput = e => { M.nome = e.target.value.slice(0, 60); salvar(); };
   const muda = (id, f) => document.getElementById(id).oninput = e => { f(e.target.value); salvar(); aplicarAparencia(); };
   muda('fonte', v => M.fonte = +v); muda('tema', v => M.tema = v); muda('voz', v => M.voz = +v);
+  ['umToque', 'autoLer', 'vibra'].forEach(k => document.getElementById(k).onchange = e => { M[k] = e.target.checked; salvar(); });
+  document.getElementById('meta').onchange = e => { M.meta = +e.target.value; salvar(); };
   document.getElementById('volta').onchange = async e => {
     try {
       const d = JSON.parse(await e.target.files[0].text());
@@ -553,21 +669,25 @@ function telaMais() {
       const limpo = Object.assign(inicial(), d);
       limpo.rel = limpo.rel.filter(r => r && MODELOS[r.tipo] && r.v).map(r => ({ ...r, id: +r.id, foto: /^data:image\/jpeg;base64,[\w+/=]+$/.test(r.foto) ? r.foto : '' }));
       limpo.fonte = +limpo.fonte || 18; limpo.modulo = C.modulos[limpo.modulo - 1] ? +limpo.modulo : 7;
-      limpo.passos = limpo.passos && typeof limpo.passos === 'object' ? limpo.passos : {}; limpo.visto = 1; M = limpo; salvar(); aplicarAparencia(); alert('Backup restaurado.'); telaMais();
+      limpo.passos = limpo.passos && typeof limpo.passos === 'object' ? limpo.passos : {}; limpo.visto = 1;
+      const base = inicial(); for (const k of ['placar', 'erros', 'salvas']) if (!limpo[k] || typeof limpo[k] !== 'object') limpo[k] = base[k];
+      limpo.placar = Object.fromEntries(Object.entries(limpo.placar).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, [+v[0] || 0, +v[1] || 0]]));
+      limpo.hoje = { d: +limpo.hoje?.d || 0, n: +limpo.hoje?.n || 0 }; limpo.meta = +limpo.meta || 10; limpo.voz = +limpo.voz || 1; limpo.rodada = null; M = limpo; salvar(); aplicarAparencia(); alert('Backup restaurado.'); telaMais();
     } catch { alert('Esse arquivo não é um backup deste app.'); }
   };
 }
 
 /* ---------- navegação ---------- */
-const NOMES = { hoje: 'Agro da Ingrid', curso: 'Matérias', treinar: 'Revisão', enade: 'Provas do ENADE', mais: 'Ajustes e mais', relatorios: 'Meus relatórios', ficha: 'Minha ficha', correcoes: 'Pontos para conferir', fontes: 'Fontes oficiais', q: 'Questão oficial' };
+const NOMES = { hoje: 'Agro da Ingrid', curso: 'Matérias', treinar: 'Revisão', enade: 'Provas do ENADE', mais: 'Ajustes e mais', relatorios: 'Meus relatórios', ficha: 'Minha ficha', correcoes: 'Pontos para conferir', fontes: 'Fontes oficiais', desempenho: 'Meu desempenho', q: 'Questão oficial' };
 function rota() {
   parar();
   const [r = 'hoje', a, b, c] = location.hash.slice(2).split('/').filter(Boolean);
   document.getElementById('titulo').textContent = r === 'd' && D[a] ? (b ? { ler: 'Ler e ouvir', ver: 'Desenhos', cartoes: 'Memorizar', praticar: 'Praticar', mentalizar: 'Mentalizar', anotar: 'Anotações', relatorio: 'Relatório', oficial: 'Provas e fontes', calcular: 'Calculadora', identificar: 'Identificar inseto' }[b] || D[a].nome : D[a].nome) : NOMES[r] || NOMES.hoje;
   document.getElementById('voltar').hidden = r === 'hoje';
-  const aba = { d: 'curso', q: 'enade', ficha: 'mais', relatorios: 'mais', correcoes: 'mais', fontes: 'mais', treinar: 'hoje' }[r] || r;
+  const aba = { d: 'curso', q: 'enade', ficha: 'mais', relatorios: 'mais', correcoes: 'mais', fontes: 'mais', treinar: 'hoje', desempenho: 'hoje' }[r] || r;
   document.body.classList.toggle('primeira', !M.visto && r === 'hoje');
   document.querySelectorAll('nav a').forEach(x => x.classList.toggle('on', x.hash === '#/' + aba));
+  if (r === 'treinar') document.getElementById('titulo').textContent = { erros: 'Meus erros', salvas: 'Perguntas salvas' }[a] || 'Revisão';
   if (r === 'd') telaDisc(a, b, c);
   else if (r === 'curso') telaCurso();
   else if (r === 'treinar') telaTreinar(a);
@@ -576,6 +696,7 @@ function rota() {
   else if (r === 'ficha') telaFicha(a, b);
   else if (r === 'relatorios') telaRelatorios();
   else if (r === 'mais') telaMais();
+  else if (r === 'desempenho') telaDesempenho();
   else if (r === 'correcoes') mostrar('<p class="fraco">Achados nos materiais de apoio. Leve ao professor antes de decorar.</p>' + CORRECOES.map(x => `<div class="carta"><h3>${x[0]}</h3><p>${x[1]}</p></div>`).join(''));
   else if (r === 'fontes') mostrar(Object.values(FONTES).flat().map(f => `<a class="carta" href="${f[1]}" target="_blank" rel="noopener">${esc(f[0])} ↗</a>`).join('') +
     '<a class="carta" href="https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enade/provas-e-gabaritos" target="_blank" rel="noopener">Provas e gabaritos do ENADE (Inep) ↗</a><a class="carta" href="https://www.unicesumar.edu.br/cursos/graduacao/bacharelado-em-agronomia/semipresencial/" target="_blank" rel="noopener">Grade do curso (UniCesumar) ↗</a>');
