@@ -7,7 +7,7 @@ const DIA = 864e5, hoje = () => Math.floor((Date.now() - new Date().getTimezoneO
 
 /* ---------- memória do aparelho ---------- */
 const CHAVE = 'agro-ingrid-v1';
-const inicial = () => ({ modulo: 7, cartas: {}, quiz: {}, enade: {}, rel: [], notas: {}, ultima: '', fonte: 17, tema: '', voz: 1, dias: [] });
+const inicial = () => ({ modulo: 7, cartas: {}, quiz: {}, enade: {}, rel: [], notas: {}, nome: '', passos: {}, visto: 0, ultima: '', fonte: 18, tema: '', voz: 1, dias: [] });
 let M;
 try { M = Object.assign(inicial(), JSON.parse(localStorage.getItem(CHAVE))); } catch { M = inicial(); }
 function salvar() {
@@ -71,15 +71,13 @@ let acoes = {};
 tela.addEventListener('click', e => { if (e.target.matches('img.q')) return void e.target.parentElement.classList.toggle('zoom'); const b = e.target.closest('[data-a]'); if (b) acoes[b.dataset.a]?.(b); });
 const mostrar = (html, a = {}) => { acoes = a; tela.innerHTML = html; };
 const barra = p => `<div class="barra" role="progressbar" aria-valuenow="${p}"><i style="width:${p}%"></i></div>`;
-const cartaDisc = id => `<a class="carta" href="#/d/${id}"><h3>${esc(D[id].nome)}</h3><span class="fraco">Módulo ${D[id].mod} · ${progresso(id)}% praticado</span>${barra(progresso(id))}</a>`;
-const AUTORAL = '<p class="fraco">Explicações e exercícios desta parte foram escritos por IA (Claude) para estudo. Não são questões oficiais; confira com o material do professor.</p>';
 
 /* ---------- jogos: cartões, quiz, V ou F, ligar, ordenar ---------- */
-function cartoes(alvo, lista, fim) {
+function cartoes(alvo, lista, fim, aoFim) {
   let i = 0, virada = false, acertos = 0;
   const desenha = () => {
     const c = lista[i];
-    if (!c) return alvo.innerHTML = `<div class="carta destaque"><h3>Terminou 🌱</h3><p>Você lembrou ${acertos} de ${lista.length}. As que errou voltam hoje; as outras voltam em alguns dias.</p>${fim || ''}</div>`;
+    if (!c) { aoFim?.(); return alvo.innerHTML = `<div class="carta destaque"><h3>Terminou 🌱</h3><p>Você lembrou ${acertos} de ${lista.length}. As que errou voltam hoje; as outras voltam em alguns dias.</p>${fim || ''}</div>`; }
     alvo.innerHTML = `<p class="fraco">Cartão ${i + 1} de ${lista.length} · ${esc(D[c.d].nome)}</p>
       <div class="carta flash" data-a="virar">${virada ? `<p class="fraco">${esc(c.p)}</p><p><b>${esc(c.r)}</b></p>` : `<p>${esc(c.p)}</p><span class="fraco">Responda em voz alta e toque para virar</span>`}</div>
       <div class="linha">${virada ? '<button class="btn" data-a="errei">Errei</button><button class="btn pri" data-a="lembrei">Lembrei</button>' : '<button class="btn pri" data-a="virar">Virar</button>'}<button class="btn" data-a="ouvir">🔊</button></div>`;
@@ -89,11 +87,11 @@ function cartoes(alvo, lista, fim) {
     ouvir: () => falar([{ t: virada ? lista[i].r : lista[i].p }], 'Cartão') });
   desenha();
 }
-function quiz(alvo, lista) {
+function quiz(alvo, lista, aoFim) {
   let i = 0, certas = 0, ops, resp;
   const desenha = () => {
     const q = lista[i];
-    if (!q) return alvo.innerHTML = `<div class="carta destaque"><h3>${certas} de ${lista.length} certas</h3><p>Refaça amanhã as que errou. Errar agora é o que fixa.</p></div>`;
+    if (!q) return alvo.innerHTML = `<div class="carta destaque"><h3>${certas} de ${lista.length} certas 🌱</h3>${aoFim?.() || ''}</div>`;
     ops ||= mistura(q.o);
     alvo.innerHTML = `<p class="fraco">Questão de treino ${i + 1} de ${lista.length} · escrita por IA · ${esc(D[q.d].nome)}</p>
       <div class="carta"><button class="ouvir" data-a="ouvirq" aria-label="Ouvir">🔊</button><p><b>${esc(q.p)}</b></p>
@@ -211,54 +209,125 @@ function chave(alvo, no = 'i') {
   };
 }
 
-/* ---------- telas ---------- */
+/* ---------- matérias: ícone, cor e caminho de estudo ---------- */
+const ICONE = {gestao_ambiental:'🌎',direito:'⚖️',ia_empreend:'💡',gestao_rural:'📊',metodologia:'🔬',comercializacao:'🛒',desenho:'📐',intro_agro:'👩‍🌾',cidadania:'🤝',bio_vegetal:'🌿',calculo_fisica:'🧮',edafologia:'🟤',libras:'🤟',entomologia:'🐞',quimica:'🧪',ingles:'💬',geotec:'🛰️',morfologia:'🍃',espanhol:'🗨️',fertilidade:'🌱',conservacao:'⛰️',bioquimica:'🧬',mecanizacao:'🚜',fisiologia:'🌻',quimica_agricola:'⚗️',microbiologia:'🦠',anatomia_animal:'🐄',zootecnia:'🐂',estatistica:'📈',horticultura:'🥬',hidraulica:'💧',genetica:'🧬',culturas1:'🌽',fitopatologia:'🍂',tecnologia_prod:'🏭',sementes:'🌰',estagio1:'📓',extensao:'📣',agrometeo:'⛅',estagio2:'📔',plantas_invasoras:'🌾',silvicultura:'🌲',culturas2:'☕',tcc1:'📝',fruticultura:'🍊',paisagismo:'🌷',tcc2:'🎓'};
+const COR = id => `--m:${(Object.keys(D).indexOf(id) * 47 + 90) % 360}`;
+const PASSOS = [['ler', '📖', 'Ler e ouvir', 'Um assunto por vez'], ['ver', '🖼️', 'Ver os desenhos', 'Esquemas que resumem'], ['cartoes', '🃏', 'Memorizar', 'Cartões de pergunta e resposta'], ['praticar', '✏️', 'Praticar', 'Questões de treino']];
+const feitos = id => PASSOS.filter(p => M.passos[id]?.[p[0]]).length;
+function concluir(id, passo) { (M.passos[id] ||= {})[passo] = 1; estudou(); }
+const proximoPasso = id => PASSOS.find(p => !M.passos[id]?.[p[0]]);
+function botaoSeguinte(id, passo) {
+  const p = PASSOS[PASSOS.findIndex(x => x[0] === passo) + 1];
+  return p ? `<a class="btn pri bloco" href="#/d/${id}/${p[0]}" data-troca>Próximo passo: ${p[2]} →</a><a class="btn bloco" href="#/d/${id}" data-troca>Voltar para a matéria</a>`
+    : `<p><b>Você terminou o caminho desta matéria. 🎉</b></p><a class="btn pri bloco" href="#/d/${id}" data-troca>Voltar para a matéria</a>`;
+}
+tela.addEventListener('click', e => { const a = e.target.closest('a[data-troca]'); if (a) { e.preventDefault(); location.replace(a.getAttribute('href')); } });
+const cartaDisc = id => `<a class="materia" style="${COR(id)}" href="#/d/${id}"><span class="ico">${ICONE[id]}</span><span class="txt"><b>${esc(D[id].nome)}</b><small>${feitos(id) === 4 ? '✅ Concluída' : feitos(id) ? `${feitos(id)} de 4 passos` : 'Começar'}</small>${barra(feitos(id) * 25)}</span><span class="seta">›</span></a>`;
+const vencidas = () => Object.keys(D).flatMap(cartasDe).filter(c => vencida(c.k));
+
+/* ---------- primeira vez e início ---------- */
+let instalador = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalador = e; if (!location.hash || location.hash === '#/hoje') telaHoje(); });
+const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const opcoesModulo = () => C.modulos.map(m => `<option value="${m.n}" ${m.n === M.modulo ? 'selected' : ''}>Módulo ${m.n}: ${m.d.map(i => D[i].nome.split(/[:,]| e /)[0]).join(', ')}</option>`).join('');
+function boasVindas() {
+  mostrar(`<div class="carta destaque centro"><span class="grande">🌱</span><h2>Oi, Ingrid!</h2><p>Aqui você estuda uma matéria em <b>4 passos</b>:</p></div>
+    <ol class="resumo">${PASSOS.map(p => `<li><span>${p[1]}</span><b>${p[2]}</b></li>`).join('')}</ol>
+    <label for="mod">Em qual módulo você está?</label><select id="mod">${opcoesModulo()}</select>
+    <label for="nome">Seu nome completo (vai nos seus PDFs)</label><input id="nome" autocomplete="name" value="${esc(M.nome)}" placeholder="Ingrid …">
+    <button class="btn pri bloco" data-a="ok">Começar</button><p class="fraco centro">Dá para mudar depois.</p>`,
+    { ok: () => { M.modulo = +document.getElementById('mod').value; M.nome = document.getElementById('nome').value.trim().slice(0, 60); M.visto = 1; salvar(); telaHoje(); window.scrollTo(0, 0); } });
+}
 function telaHoje() {
-  const mod = C.modulos[M.modulo - 1];
-  const vencidas = Object.keys(D).flatMap(cartasDe).filter(c => vencida(c.k));
-  const h = new Date().getHours();
-  mostrar(`<div class="carta destaque"><h3>${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}, Ingrid 🌱</h3>
-    <p>${sequencia() ? `${sequencia()} dia(s) seguidos estudando.` : 'Dez minutos hoje já contam.'}</p>
-    <a class="btn pri bloco" href="#/treinar/revisao">${vencidas.length ? `Revisar ${vencidas.length} cartão(ões) de hoje` : 'Treinar 10 cartões do módulo'}</a>
-    ${M.ultima && D[M.ultima] ? `<a class="btn bloco" href="#/d/${M.ultima}">Continuar: ${esc(D[M.ultima].nome)}</a>` : ''}</div>
-    <label for="mod">Meu módulo agora</label><select id="mod">${C.modulos.map(m => `<option value="${m.n}" ${m.n === M.modulo ? 'selected' : ''}>Módulo ${m.n}</option>`).join('')}</select>
-    ${mod.d.map(cartaDisc).join('')}
-    <h2>No campo</h2><div class="grade"><a class="carta" href="#/ficha/solo"><b class="ico">🟤</b>Ficha de solo</a><a class="carta" href="#/ficha/inseto"><b class="ico">🐞</b>Ficha de inseto</a></div>`);
-  document.getElementById('mod').onchange = e => { M.modulo = +e.target.value; salvar(); telaHoje(); };
+  if (!M.visto) return boasVindas();
+  const mod = C.modulos[M.modulo - 1], n = vencidas().length;
+  const id = (M.ultima && D[M.ultima] && proximoPasso(M.ultima)) ? M.ultima : mod.d.find(proximoPasso) || mod.d[0];
+  const p = proximoPasso(id) || PASSOS[3];
+  const h = new Date().getHours(), s = sequencia();
+  mostrar(`<p class="ola">${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}, Ingrid 🌱${s > 1 ? ` <span class="fraco">· ${s} dias seguidos</span>` : ''}</p>
+    <a class="agora" href="#/d/${id}/${p[0]}"><small>Continue daqui</small><b>${ICONE[id]} ${esc(D[id].nome)}</b><span>${p[1]} ${p[2]} →</span></a>
+    ${n ? `<a class="btn bloco" href="#/treinar/revisao">🔁 Revisar ${n} cartão(ões) de hoje</a>` : ''}
+    <h2>Suas matérias agora</h2>${mod.d.map(cartaDisc).join('')}
+    <p class="centro"><a href="#/curso">Ver todas as matérias do curso</a></p>
+    <h2>Anotar no campo</h2><div class="grade"><a class="atalho" href="#/ficha/solo"><span>🟤</span>Ficha de solo</a><a class="atalho" href="#/ficha/inseto"><span>🐞</span>Ficha de inseto</a></div>
+    ${instalado() ? '' : `<button class="btn bloco" data-a="instalar">📲 Deixar o app na tela do celular</button>`}`,
+    { instalar: async () => { if (instalador) { instalador.prompt(); instalador = null; } else alert('Android (Chrome): toque nos 3 pontinhos ⋮ e em “Adicionar à tela inicial”.\n\niPhone (Safari): toque em Compartilhar e em “Adicionar à Tela de Início”.'); } });
 }
 function telaCurso() {
-  mostrar(`<input id="busca" type="search" placeholder="Buscar matéria ou assunto" aria-label="Buscar"><div id="lista"></div>
-    <p class="fraco">Grade de Agronomia semipresencial da UniCesumar, consultada em 18/12/2026. A ordem da sua turma pode ser outra: confira no seu portal.</p>`);
+  mostrar(`<input id="busca" type="search" placeholder="🔎 Procurar matéria ou assunto" aria-label="Procurar"><div id="lista"></div>`);
   const lista = document.getElementById('lista');
   const limpa = s => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  const grupo = m => `<details><summary>Módulo ${m.n} <small class="fraco">${m.d.map(i => ICONE[i]).join(' ')}</small></summary>${m.d.map(cartaDisc).join('')}</details>`;
   const desenha = q => {
     if (q) {
       const achou = Object.keys(D).filter(id => limpa(D[id].nome + ' ' + D[id].t.flat().join(' ') + ' ' + D[id].c.flat().join(' ')).includes(limpa(q)));
-      lista.innerHTML = achou.map(cartaDisc).join('') || '<p>Nada encontrado.</p>';
-    } else lista.innerHTML = C.modulos.map(m => `<details ${m.n === M.modulo ? 'open' : ''}><summary>Módulo ${m.n}${m.n === M.modulo ? ' · agora' : ''}</summary>${m.d.map(cartaDisc).join('')}</details>`).join('');
+      return lista.innerHTML = achou.map(cartaDisc).join('') || '<p class="centro">Nada encontrado. Tente uma palavra só.</p>';
+    }
+    lista.innerHTML = `<h2>Agora: módulo ${M.modulo}</h2>${C.modulos[M.modulo - 1].d.map(cartaDisc).join('')}<h2>Outros módulos</h2>${C.modulos.filter(m => m.n !== M.modulo).map(grupo).join('')}
+      <p class="fraco">Grade semipresencial da UniCesumar (dez/2026). A ordem da sua turma pode ser outra.</p>`;
   };
   document.getElementById('busca').oninput = e => desenha(e.target.value.trim());
   desenha('');
 }
-const ABAS = [['entender', '📖 Entender'], ['ver', '🖼️ Ver'], ['cartoes', '🃏 Cartões'], ['exercicios', '✏️ Exercícios'], ['mentalizar', '🧘 Mentalizar'], ['relatorio', '📝 Relatório'], ['oficial', '🏛️ Oficial']];
-function telaDisc(id, aba = 'entender', modo) {
+
+/* ---------- matéria ---------- */
+function telaDisc(id, aba, modo) {
   const d = D[id];
   if (!d) return telaCurso();
   M.ultima = id; salvar();
-  mostrar(`<div class="chips">${ABAS.map(a => `<a class="${a[0] === aba ? 'on' : ''}" href="#/d/${id}/${a[0]}" data-troca>${a[1]}</a>`).join('')}</div><div id="aba"></div>`);
-  tela.querySelectorAll('[data-troca]').forEach(a => a.onclick = e => { e.preventDefault(); location.replace(a.getAttribute('href')); });
-  tela.querySelector('.chips .on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  aba = { entender: 'ler', exercicios: 'praticar' }[aba] || aba;
+  if (!aba) {
+    const prox = proximoPasso(id), temOficial = window.ENADE.some(q => (C.enadeDisc[q.id] || []).includes(id));
+    mostrar(`<div class="capa" style="${COR(id)}"><span class="grande">${ICONE[id]}</span><p>${esc(d.r)}</p></div>
+      <h2>Seu caminho</h2><ol class="caminho">${PASSOS.map((p, i) => `<li class="${M.passos[id]?.[p[0]] ? 'feito' : prox?.[0] === p[0] ? 'vez' : ''}"><a href="#/d/${id}/${p[0]}"><i>${M.passos[id]?.[p[0]] ? '✓' : i + 1}</i><span><b>${p[2]}</b><small>${p[3]}</small></span><em>›</em></a></li>`).join('')}</ol>
+      <h2>Se quiser mais</h2><div class="grade">
+        <a class="atalho" href="#/d/${id}/mentalizar"><span>🧘</span>Mentalizar</a>
+        <a class="atalho" href="#/d/${id}/anotar"><span>🗒️</span>Anotações</a>
+        <a class="atalho" href="#/d/${id}/relatorio"><span>📝</span>Relatório</a>
+        <button class="atalho" data-a="pdfresumo"><span>📄</span>PDF da matéria</button>
+        ${temOficial ? `<a class="atalho" href="#/d/${id}/oficial"><span>🏛️</span>Questões de prova</a>` : `<a class="atalho" href="#/d/${id}/oficial"><span>🔗</span>Fontes</a>`}
+        ${CALC[id] ? `<a class="atalho" href="#/d/${id}/calcular"><span>🧮</span>Calculadora</a>` : ''}
+        ${id === 'entomologia' ? `<a class="atalho" href="#/d/${id}/identificar"><span>🔍</span>Identificar inseto</a>` : ''}
+      </div>`, { pdfresumo: () => resumoPDF(id) });
+    return;
+  }
+  mostrar('<div id="aba"></div>');
   const alvo = document.getElementById('aba');
-  if (aba === 'entender') {
-    alvo.innerHTML = `<div class="carta destaque"><p>${esc(d.r)}</p><button class="btn pri bloco" data-a="tudo">🔊 Ouvir a matéria toda</button></div>
-      ${d.t.map((t, i) => `<div class="carta frase" id="t${i}"><button class="ouvir" data-a="um" data-n="${i}" aria-label="Ouvir">🔊</button><h3>${esc(t[0])}</h3><p>${esc(t[1])}</p></div>`).join('')}
-      ${CALC[id] ? `<a class="btn bloco" href="#/d/${id}/ver">🧮 Calculadora desta matéria</a>` : ''}
-      <label for="nota">Minhas anotações</label><textarea id="nota">${esc(M.notas[id])}</textarea>${AUTORAL}`;
-    document.getElementById('nota').oninput = e => { M.notas[id] = e.target.value; salvar(); };
-    acoes.um = b => { const t = d.t[+b.dataset.n]; falar([{ t: t[0] + '. ' + t[1], el: document.getElementById('t' + b.dataset.n) }], t[0]); };
-    acoes.tudo = () => falar([{ t: d.r }, ...d.t.map((t, i) => ({ t: t[0] + '. ' + t[1], el: document.getElementById('t' + i) }))], d.nome, 500);
+  if (aba === 'ler') {
+    let i = 0;
+    const um = () => {
+      const t = d.t[i], fim = i === d.t.length - 1;
+      alvo.innerHTML = `<p class="passo">Assunto ${i + 1} de ${d.t.length}</p>${barra(Math.round(100 * (i + 1) / d.t.length))}
+        <article class="leitura"><h2>${esc(t[0])}</h2><p class="frase" id="lendo">${esc(t[1])}</p><button class="btn" data-a="ouvir">🔊 Ouvir</button></article>
+        ${fim ? `<button class="btn bloco" data-a="ant" ${i ? '' : 'hidden'}>← Anterior</button>${botaoSeguinte(id, 'ler')}` : `<div class="linha"><button class="btn" data-a="ant" ${i ? '' : 'disabled'}>← Anterior</button><button class="btn pri" data-a="prox">Próximo →</button></div>`}
+        <p class="fraco">Texto de estudo escrito por IA. Confira com o material do professor.</p>`;
+      if (fim) concluir(id, 'ler');
+    };
+    const ir = n => { parar(); i = n; um(); window.scrollTo(0, 0); };
+    Object.assign(acoes, { ant: () => ir(i - 1), prox: () => ir(i + 1), ouvir: () => falar([{ t: d.t[i][0] + '. ' + d.t[i][1], el: document.getElementById('lendo') }], d.t[i][0]) });
+    um();
   } else if (aba === 'ver') {
-    alvo.innerHTML = `${figura(id)}${d.e.map(esquema).join('')}<div id="chave"></div>
-      ${(CALC[id] || []).map((c, k) => `<div class="carta"><h3>🧮 ${c[0]}</h3>${c[1].map(f => `<label for="c${k}_${f[0]}">${f[1]}</label><input id="c${k}_${f[0]}" inputmode="decimal">`).join('')}<button class="btn pri bloco" data-a="calc" data-n="${k}">Calcular</button><p id="r${k}" aria-live="polite"></p></div>`).join('')}`;
+    alvo.innerHTML = `${figura(id)}${d.e.map(esquema).join('')}<button class="btn pri bloco" data-a="visto">Entendi os desenhos ✓</button><div id="depois"></div>`;
+    acoes.visto = b => { concluir(id, 'ver'); b.hidden = true; document.getElementById('depois').innerHTML = botaoSeguinte(id, 'ver'); };
+  } else if (aba === 'cartoes') {
+    cartoes(alvo, mistura(cartasDe(id)), botaoSeguinte(id, 'cartoes'), () => concluir(id, 'cartoes'));
+  } else if (aba === 'praticar') {
+    const jogos = [['vf', '⚖️', 'Verdadeiro ou falso'], ['ligar', '🔗', 'Ligar pares'], ['ordem', '🔢', 'Pôr em ordem'], ['explicar', '🗣️', 'Explicar']];
+    if (!modo) {
+      quiz(alvo, mistura(quizDe(id)), () => { concluir(id, 'praticar'); return `${botaoSeguinte(id, 'praticar')}<h2>Outros jeitos de treinar</h2><div class="grade">${jogos.map(j => `<a class="atalho" href="#/d/${id}/praticar/${j[0]}"><span>${j[1]}</span>${j[2]}</a>`).join('')}</div>`; });
+    } else {
+      ({ vf: () => verdadeiroFalso(alvo, id), ligar: () => ligar(alvo, id), ordem: () => ordenar(alvo, id), explicar: () => explicar(alvo, id) })[modo]?.();
+      alvo.insertAdjacentHTML('afterend', `<a class="btn bloco" href="#/d/${id}">Voltar para a matéria</a>`);
+    }
+  } else if (aba === 'mentalizar') {
+    const frases = d.m.match(/[^.!?]+[.!?]+/g) || [d.m];
+    alvo.innerHTML = `<p class="centro">Feche os olhos e só escute.</p><button class="btn pri bloco" data-a="ment">🔊 Começar</button><article class="leitura">${frases.map((f, i) => `<p class="frase" id="f${i}">${esc(f.trim())}</p>`).join('')}</article>`;
+    acoes.ment = () => falar(frases.map((t, i) => ({ t, el: document.getElementById('f' + i) })), 'Mentalização', 2500);
+  } else if (aba === 'anotar') {
+    alvo.innerHTML = `<label for="nota">Minhas anotações desta matéria</label><textarea id="nota" class="alta" placeholder="Escreva aqui. Salva sozinho.">${esc(M.notas[id])}</textarea><p class="fraco">Salva sozinho, só neste aparelho.</p>`;
+    document.getElementById('nota').oninput = e => { M.notas[id] = e.target.value; salvar(); };
+  } else if (aba === 'calcular' && CALC[id]) {
+    alvo.innerHTML = CALC[id].map((c, k) => `<details class="carta" ${k ? '' : 'open'}><summary>🧮 ${c[0]}</summary>${c[1].map(f => `<label for="c${k}_${f[0]}">${f[1]}</label><input id="c${k}_${f[0]}" inputmode="decimal">`).join('')}<button class="btn pri bloco" data-a="calc" data-n="${k}">Calcular</button><p class="resultado" id="r${k}" aria-live="polite"></p></details>`).join('');
     acoes.calc = b => {
       const k = +b.dataset.n, c = CALC[id][k], v = {};
       c[1].forEach(f => v[f[0]] = num(`c${k}_${f[0]}`));
@@ -266,83 +335,92 @@ function telaDisc(id, aba = 'entender', modo) {
       const texto = falta ? 'Preencha todos os campos com números.' : c[2](v);
       document.getElementById('r' + k).innerHTML = /∞|NaN/.test(texto) ? 'Não dá para dividir por zero. Confira os valores.' : texto;
     };
-    if (id === 'entomologia') chave(document.getElementById('chave'));
-  } else if (aba === 'cartoes') {
-    cartoes(alvo, mistura(cartasDe(id)));
-  } else if (aba === 'exercicios') {
-    const jogos = [['quiz', '🎯 Múltipla escolha'], ['vf', '⚖️ Verdadeiro ou falso'], ['ligar', '🔗 Ligar pares'], ['ordem', '🔢 Colocar em ordem'], ['explicar', '🗣️ Explicar com minhas palavras']];
-    if (!modo) alvo.innerHTML = jogos.map(j => `<a class="carta" href="#/d/${id}/exercicios/${j[0]}"><h3>${j[1]}</h3></a>`).join('') + AUTORAL;
-    else ({ quiz: () => quiz(alvo, mistura(quizDe(id))), vf: () => verdadeiroFalso(alvo, id), ligar: () => ligar(alvo, id), ordem: () => ordenar(alvo, id), explicar: () => explicar(alvo, id) })[modo]?.();
-  } else if (aba === 'mentalizar') {
-    const frases = d.m.match(/[^.!?]+[.!?]+/g) || [d.m];
-    alvo.innerHTML = `<div class="carta destaque"><h3>Mentalização</h3><p class="fraco">Sente, respire três vezes, feche os olhos e só escute. Depois conte com suas palavras o que viu.</p><button class="btn pri bloco" data-a="ment">🔊 Começar (com pausas)</button></div>
-      <div class="carta">${frases.map((f, i) => `<p class="frase" id="f${i}">${esc(f.trim())}</p>`).join('')}</div>`;
-    acoes.ment = () => falar(frases.map((t, i) => ({ t, el: document.getElementById('f' + i) })), 'Mentalização', 2500);
+  } else if (aba === 'identificar') {
+    chave(alvo);
   } else if (aba === 'relatorio') {
     formulario(alvo, 'estudo', id);
   } else {
     const qs = window.ENADE.filter(q => q.n != null && (C.enadeDisc[q.id] || []).includes(id));
-    alvo.innerHTML = `<h2>Questões oficiais do ENADE</h2>${qs.length ? qs.map(linhaEnade).join('') : '<p>Nenhuma questão do ENADE 2019 ou 2023 foi ligada a esta matéria.</p>'}
-      <p class="fraco">A ligação da questão com a matéria foi feita pelo Claude; a questão é a original do Inep.</p>
+    alvo.innerHTML = `${qs.length ? '<h2>Caíram no ENADE</h2>' + qs.map(linhaEnade).join('') + '<p class="fraco">A questão é a original do Inep; a ligação com a matéria foi feita por IA.</p>' : ''}
       <h2>Onde conferir</h2>${(FONTES[id] || []).concat(FONTES.geral).map(f => `<a class="carta" href="${f[1]}" target="_blank" rel="noopener">${esc(f[0])} ↗</a>`).join('')}`;
   }
 }
 
-/* ---------- treinar ---------- */
-function telaTreinar(modo) {
-  const ids = C.modulos[M.modulo - 1].d;
-  if (modo === 'revisao' || modo === 'cartoes') {
-    mostrar('<div id="jogo"></div>');
-    let lista = modo === 'revisao' ? Object.keys(D).flatMap(cartasDe).filter(c => vencida(c.k)) : [];
-    if (!lista.length) lista = ids.flatMap(cartasDe).sort((a, b) => (M.cartas[a.k]?.caixa ?? -1) - (M.cartas[b.k]?.caixa ?? -1) || Math.random() - .5).slice(0, 10);
-    return cartoes(document.getElementById('jogo'), mistura(lista), '<a class="btn pri bloco" href="#/hoje">Voltar ao início</a>');
-  }
-  if (modo === 'quiz' || modo === 'geral') {
-    mostrar('<div id="jogo"></div>');
-    return quiz(document.getElementById('jogo'), mistura((modo === 'quiz' ? ids : Object.keys(D)).flatMap(quizDe)).slice(0, 10));
-  }
-  mostrar(`<p class="fraco">Módulo ${M.modulo} (mude na tela Hoje).</p>
-    <a class="carta" href="#/treinar/revisao"><h3>🔁 Revisão do dia</h3><span class="fraco">O que está na hora de lembrar, de todas as matérias</span></a>
-    <a class="carta" href="#/treinar/cartoes"><h3>🃏 10 cartões do módulo</h3></a>
-    <a class="carta" href="#/treinar/quiz"><h3>🎯 10 questões do módulo</h3></a>
-    <a class="carta" href="#/treinar/geral"><h3>🎲 10 questões do curso todo</h3></a>${AUTORAL}`);
+/* ---------- revisão ---------- */
+function telaTreinar() {
+  mostrar('<div id="jogo"></div>');
+  let lista = vencidas();
+  if (!lista.length) lista = C.modulos[M.modulo - 1].d.flatMap(cartasDe);
+  cartoes(document.getElementById('jogo'), mistura(lista).slice(0, 15), '<a class="btn pri bloco" href="#/hoje">Voltar ao início</a>');
 }
 
 /* ---------- ENADE ---------- */
 const nomeQ = q => `ENADE ${q.ano} · ${q.disc ? 'Discursiva' : 'Questão'} ${q.id.slice(-2)}`;
+const marcaQ = q => M.enade[q.id] == null ? '' : q.disc ? 'feita' : q.g === 'ANULADA' ? '' : M.enade[q.id] === q.g ? 'certa' : 'errada';
 function linhaEnade(q) {
-  const r = M.enade[q.id];
-  const marca = r == null ? '' : q.disc ? '📝' : q.g === 'ANULADA' ? '➖' : r === q.g ? '✅' : '❌';
-  return `<a class="carta" href="#/q/${q.id}"><h3>${nomeQ(q)} ${marca}</h3><span class="fraco">${(C.enadeDisc[q.id] || []).map(i => esc(D[i].nome)).join(' · ') || 'Formação geral'}</span></a>`;
+  return `<a class="carta" href="#/q/${q.id}"><b>${nomeQ(q)}</b> ${{ certa: '✅', errada: '❌', feita: '📝' }[marcaQ(q)] || ''}</a>`;
 }
 function telaEnade(ano = '2023', parte = 'esp') {
-  const qs = window.ENADE.filter(q => q.n != null && String(q.ano) === ano && (parte === 'todas' || !!C.enadeDisc[q.id] === (parte === 'esp')));
-  const chip = (a, p, t) => `<a class="${a === ano && p === parte ? 'on' : ''}" href="#/enade/${a}/${p}">${t}</a>`;
-  mostrar(`<div class="aviso">Provas <b>oficiais</b> do Inep, mostradas como imagem do caderno original, sem mudar nada.</div>
-    <div class="chips">${chip('2023', parte, '2023')}${chip('2019', parte, '2019')}</div><div class="chips">${chip(ano, 'esp', 'Agronomia')}${chip(ano, 'geral', 'Formação geral')}${chip(ano, 'todas', 'Todas')}</div>
-    ${qs.map(linhaEnade).join('')}`);
+  const qs = window.ENADE.filter(q => q.n != null && String(q.ano) === ano && !!C.enadeDisc[q.id] === (parte === 'esp'));
+  const livre = qs.find(q => M.enade[q.id] == null && q.g !== 'ANULADA') || qs[0];
+  const aba = (on, href, t) => `<a class="${on ? 'on' : ''}" href="${href}" data-troca>${t}</a>`;
+  mostrar(`<p class="centro">Questões de prova de verdade, do jeito que saíram.</p>
+    <div class="alterna">${aba(ano === '2023', `#/enade/2023/${parte}`, 'Prova 2023')}${aba(ano === '2019', `#/enade/2019/${parte}`, 'Prova 2019')}</div>
+    <div class="alterna">${aba(parte === 'esp', `#/enade/${ano}/esp`, 'Agronomia')}${aba(parte === 'geral', `#/enade/${ano}/geral`, 'Conhecimentos gerais')}</div>
+    <a class="btn pri bloco" href="#/q/${livre.id}">▶ Responder a próxima</a>
+    <p class="fraco centro">Ou escolha o número:</p><div class="numeros">${qs.map(q => `<a class="${marcaQ(q)}" href="#/q/${q.id}">${q.disc ? 'D' : ''}${+q.id.slice(-2)}</a>`).join('')}</div>`);
 }
 function telaQuestao(id) {
   const q = window.ENADE.find(x => x.id === id);
   const ano = window.ENADE.find(x => x.id === q?.ano + '-padrao');
   if (!q || !ano) return telaEnade();
-  const lista = window.ENADE.filter(x => x.n != null && x.ano === q.ano);
+  const lista = window.ENADE.filter(x => x.n != null && x.ano === q.ano && !!C.enadeDisc[x.id] === !!C.enadeDisc[id]);
   const prox = lista[lista.indexOf(q) + 1];
   const desenha = () => {
     const r = M.enade[id];
     let resposta;
-    if (q.disc) resposta = `<label for="disc">Minha resposta (rascunho)</label><textarea id="disc">${esc(r)}</textarea><details><summary>Ver o padrão de resposta oficial (todas as discursivas de ${q.ano})</summary>${ano.padrao.map(p => `<div class="rolar"><img class="q" loading="lazy" src="${p}" alt="Padrão de resposta oficial do Inep"></div>`).join('')}</details>`;
-    else if (q.g === 'ANULADA') resposta = '<div class="aviso">Esta questão foi <b>anulada</b> no gabarito oficial. Leia, mas não conta.</div>';
-    else resposta = `<div class="linha">${'ABCDE'.split('').map(l => `<button class="btn ${r == null ? '' : l === q.g ? 'op certa' : l === r ? 'op errada' : ''}" data-a="marca" data-l="${l}">${l}</button>`).join('')}</div>
-      ${r == null ? '' : `<p>${r === q.g ? '✅ Acertou!' : '❌ O gabarito oficial é ' + q.g + '.'} <button class="btn" data-a="refaz">Refazer</button></p>`}`;
-    mostrar(`<h2>${nomeQ(q)}</h2><p class="fraco">Toque na imagem para aumentar e arraste para o lado.</p>${q.img.map(p => `<div class="rolar"><img class="q" src="${p}" alt="${nomeQ(q)}, imagem do caderno original"></div>`).join('')}
-      ${resposta}<p class="fraco">Fonte: Inep, ENADE ${q.ano}, Agronomia. <a href="${ano.urls[0]}" target="_blank" rel="noopener">Prova</a> · <a href="${ano.urls[1]}" target="_blank" rel="noopener">Gabarito</a> · <a href="${ano.urls[2]}" target="_blank" rel="noopener">Padrão de resposta</a></p>
-      ${prox ? `<a class="btn pri bloco" href="#/q/${prox.id}">Próxima questão</a>` : ''}`,
+    if (q.disc) resposta = `<label for="disc">Minha resposta</label><textarea id="disc">${esc(r)}</textarea><details><summary>Ver a resposta oficial esperada</summary>${ano.padrao.map(p => `<div class="rolar"><img class="q" loading="lazy" src="${p}" alt="Padrão de resposta oficial do Inep"></div>`).join('')}</details>`;
+    else if (q.g === 'ANULADA') resposta = '<div class="aviso">Questão <b>anulada</b> no gabarito oficial. Vale só a leitura.</div>';
+    else resposta = `<p class="passo">Qual a sua resposta?</p><div class="letras">${'ABCDE'.split('').map(l => `<button class="${r == null ? '' : l === q.g ? 'certa' : l === r ? 'errada' : ''}" data-a="marca" data-l="${l}">${l}</button>`).join('')}</div>
+      ${r == null ? '' : `<p class="resultado">${r === q.g ? '✅ Acertou!' : '❌ A certa é a ' + q.g + '.'} <button class="btn" data-a="refaz">Refazer</button></p>`}`;
+    mostrar(`<p class="passo">${nomeQ(q)}</p>${q.img.map(p => `<div class="rolar"><img class="q" src="${p}" alt="${nomeQ(q)}, imagem do caderno original"></div>`).join('')}
+      <p class="fraco centro">🔍 Toque na imagem para aumentar</p>${resposta}
+      ${prox ? `<a class="btn ${r != null || q.disc || q.g === 'ANULADA' ? 'pri' : ''} bloco" href="#/q/${prox.id}" data-troca>Próxima questão →</a>` : ''}
+      <p class="fraco centro">Fonte: Inep. <a href="${ano.urls[0]}" target="_blank" rel="noopener">Prova</a> · <a href="${ano.urls[1]}" target="_blank" rel="noopener">Gabarito</a> · <a href="${ano.urls[2]}" target="_blank" rel="noopener">Padrão</a></p>`,
       { marca: b => { if (M.enade[id] != null) return; M.enade[id] = b.dataset.l; estudou(); desenha(); }, refaz: () => { delete M.enade[id]; salvar(); desenha(); } });
     const t = document.getElementById('disc');
     if (t) t.oninput = () => { M.enade[id] = t.value; salvar(); };
   };
   desenha();
+}
+
+/* ---------- PDF ---------- */
+const hojeBR = () => new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+const nomePDF = () => (M.nome || '').trim() || 'Ingrid';
+async function abrirPDF(doc, voltar) {
+  parar();
+  const alvo = document.getElementById('tela');
+  mostrar(`<p class="centro">Desenhando o seu PDF… 🌱</p>`);
+  const { blob, paginas } = await PDF.gerar({ nome: nomePDF(), data: hojeBR(), ...doc });
+  const limpo = (doc.titulo || 'agro').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\w ]+/g, '').trim().slice(0, 40) || 'agro';
+  const arq = new File([blob], limpo + '.pdf', { type: 'application/pdf' });
+  const manda = !!navigator.canShare?.({ files: [arq] });
+  const url = URL.createObjectURL(blob);
+  mostrar(`<label for="nomepdf">Nome que aparece no PDF</label><input id="nomepdf" value="${esc(nomePDF())}" placeholder="Seu nome completo">
+    <a class="btn pri bloco" href="${url}" download="${esc(arq.name)}">⬇️ Salvar PDF</a>
+    ${manda ? '<button class="btn bloco" data-a="enviar">📤 Compartilhar</button>' : ''}
+    <button class="btn bloco" data-a="volta">← Voltar</button>
+    <p class="fraco centro">${paginas.length} página(s). Assim vai ficar:</p>${paginas.map((c, i) => `<img class="folha" src="${c.toDataURL('image/jpeg', .7)}" alt="Página ${i + 1} do PDF">`).join('')}`,
+    { enviar: async () => { try { await navigator.share({ files: [arq], title: doc.titulo }); } catch (e) { if (e.name !== 'AbortError') alert('Não consegui compartilhar. Use Salvar PDF.'); } },
+      volta: () => { URL.revokeObjectURL(url); voltar(); } });
+  document.getElementById('nomepdf').onchange = e => { M.nome = e.target.value.slice(0, 60); salvar(); URL.revokeObjectURL(url); abrirPDF(doc, voltar); };
+  window.scrollTo(0, 0);
+}
+function resumoPDF(id) {
+  const d = D[id];
+  const secoes = d.t.map(t => [t[0], t[1]]);
+  if (M.notas[id]?.trim()) secoes.push(['Minhas anotações', M.notas[id]]);
+  abrirPDF({ tipo: 'resumo', titulo: d.nome, subtitulo: `${d.r} (Texto de estudo escrito por IA; confira com o professor.)`, secoes }, () => telaDisc(id));
 }
 
 /* ---------- relatórios e fichas ---------- */
@@ -357,7 +435,7 @@ function formulario(alvo, tipo, disc, item) {
   const texto = () => `${nome}${r.disc && D[r.disc] ? ' — ' + D[r.disc].nome : ''}\nIngrid · ${r.data}\n\n` + campos.filter(c => r.v[c[0]]).map(c => `${c[1]}:\n${r.v[c[0]]}`).join('\n\n');
   alvo.innerHTML = `<h2>${nome}</h2>${campos.map(c => `<label for="f_${c[0]}">${c[1]}</label>${c[2] ? `<textarea id="f_${c[0]}">${esc(r.v[c[0]])}</textarea>` : `<input id="f_${c[0]}" value="${esc(r.v[c[0]])}">`}`).join('')}
     <label for="foto">Foto</label><input id="foto" type="file" accept="image/*"><img id="previa" class="foto" alt="Foto da ficha" ${r.foto ? `src="${r.foto}"` : 'hidden'}>
-    <button class="btn pri bloco" data-a="guardar">Salvar</button><div class="linha"><button class="btn" data-a="mandar">Compartilhar texto</button><button class="btn" data-a="imprimir">Imprimir / PDF</button></div><p id="ok" aria-live="polite" class="fraco"></p>`;
+    <button class="btn pri bloco" data-a="guardar">Salvar</button><div class="linha"><button class="btn" data-a="mandar">Compartilhar texto</button><button class="btn pri" data-a="pdf">📄 Gerar meu PDF</button></div><p id="ok" aria-live="polite" class="fraco"></p>`;
   const ler = () => campos.forEach(c => r.v[c[0]] = document.getElementById('f_' + c[0]).value);
   document.getElementById('foto').onchange = e => {
     const f = e.target.files[0]; if (!f) return;
@@ -381,7 +459,13 @@ function formulario(alvo, tipo, disc, item) {
     try { if (navigator.share) await navigator.share({ title: nome, text: texto() }); else { await navigator.clipboard.writeText(texto()); document.getElementById('ok').textContent = 'Texto copiado.'; } }
     catch (e) { if (e.name !== 'AbortError') document.getElementById('ok').textContent = 'Não consegui compartilhar.'; }
   };
-  acoes.imprimir = () => { ler(); window.print(); };
+  acoes.pdf = () => {
+    ler();
+    const secoes = campos.filter(c => c[0] !== 'titulo' && r.v[c[0]]?.trim()).map(c => [c[1].split(/[:(]/)[0].trim(), r.v[c[0]]]);
+    if (!secoes.length && !r.foto) { document.getElementById('ok').textContent = 'Preencha pelo menos um campo antes.'; return; }
+    abrirPDF({ tipo: r.tipo, titulo: r.v.titulo || nome, subtitulo: [r.disc && D[r.disc]?.nome, r.data].filter(Boolean).join(' · '), secoes, foto: r.foto },
+      () => { mostrar('<div id="form"></div>'); formulario(document.getElementById('form'), r.tipo, r.disc, r); });
+  };
 }
 function telaFicha(tipo, rid) {
   const item = rid && M.rel.find(x => x.id === +rid);
@@ -410,7 +494,7 @@ const CORRECOES = [
   ['Insetos · tégmina', 'Tégmina é de gafanhotos e parentes. Percevejos têm hemiélitros; as asas das cigarras são membranosas.'],
   ['Munsell · referência', '10YR 5/3 tem o nome oficial “brown” (bruno). Para classificar, use o SiBCS 6ª edição (2025).']];
 function telaMais() {
-  mostrar(`<a class="carta" href="#/relatorios"><h3>📝 Meus relatórios e fichas (${M.rel.length})</h3></a>
+  mostrar(`<label for="nome">Meu nome nos PDFs</label><input id="nome" value="${esc(M.nome)}" placeholder="Nome completo"><label for="mod">Meu módulo</label><select id="mod">${opcoesModulo()}</select><a class="carta" href="#/relatorios"><h3>📝 Meus relatórios e fichas (${M.rel.length})</h3></a>
     <a class="carta" href="#/correcoes"><h3>🔎 Pontos para conferir nos materiais</h3></a>
     <a class="carta" href="#/fontes"><h3>📚 Fontes oficiais</h3></a>
     <div class="carta"><h3>Aparência e voz</h3>
@@ -421,6 +505,8 @@ function telaMais() {
       <button class="btn bloco" data-a="exportar">Baixar backup</button><label for="volta">Restaurar backup</label><input id="volta" type="file" accept=".json,application/json"></div>
     <div class="carta"><h3>Instalar no celular</h3><p>No Android (Chrome): menu ⋮ → <b>Adicionar à tela inicial</b>. No iPhone (Safari): botão compartilhar → <b>Adicionar à Tela de Início</b>.</p></div>`,
     { exportar: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(M)], { type: 'application/json' })); a.download = 'agro-ingrid-backup.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } });
+  document.getElementById('mod').onchange = e => { M.modulo = +e.target.value; salvar(); };
+  document.getElementById('nome').oninput = e => { M.nome = e.target.value.slice(0, 60); salvar(); };
   const muda = (id, f) => document.getElementById(id).oninput = e => { f(e.target.value); salvar(); aplicarAparencia(); };
   muda('fonte', v => M.fonte = +v); muda('tema', v => M.tema = v); muda('voz', v => M.voz = +v);
   document.getElementById('volta').onchange = async e => {
@@ -430,20 +516,21 @@ function telaMais() {
       if (!confirm('Trocar o progresso deste aparelho pelo do backup?')) return;
       const limpo = Object.assign(inicial(), d);
       limpo.rel = limpo.rel.filter(r => r && MODELOS[r.tipo] && r.v).map(r => ({ ...r, id: +r.id, foto: /^data:image\/jpeg;base64,[\w+/=]+$/.test(r.foto) ? r.foto : '' }));
-      limpo.fonte = +limpo.fonte || 17; limpo.modulo = C.modulos[limpo.modulo - 1] ? +limpo.modulo : 7;
-      M = limpo; salvar(); aplicarAparencia(); alert('Backup restaurado.'); telaMais();
+      limpo.fonte = +limpo.fonte || 18; limpo.modulo = C.modulos[limpo.modulo - 1] ? +limpo.modulo : 7;
+      limpo.passos = limpo.passos && typeof limpo.passos === 'object' ? limpo.passos : {}; limpo.visto = 1; M = limpo; salvar(); aplicarAparencia(); alert('Backup restaurado.'); telaMais();
     } catch { alert('Esse arquivo não é um backup deste app.'); }
   };
 }
 
 /* ---------- navegação ---------- */
-const NOMES = { hoje: 'Agro da Ingrid', curso: 'Meu curso', treinar: 'Treinar', enade: 'ENADE oficial', mais: 'Mais', relatorios: 'Meus relatórios', ficha: 'Registro', correcoes: 'Pontos para conferir', fontes: 'Fontes oficiais', q: 'Questão oficial' };
+const NOMES = { hoje: 'Agro da Ingrid', curso: 'Matérias', treinar: 'Revisão', enade: 'Provas do ENADE', mais: 'Ajustes e mais', relatorios: 'Meus relatórios', ficha: 'Minha ficha', correcoes: 'Pontos para conferir', fontes: 'Fontes oficiais', q: 'Questão oficial' };
 function rota() {
   parar();
   const [r = 'hoje', a, b, c] = location.hash.slice(2).split('/').filter(Boolean);
-  document.getElementById('titulo').textContent = r === 'd' && D[a] ? D[a].nome : NOMES[r] || NOMES.hoje;
+  document.getElementById('titulo').textContent = r === 'd' && D[a] ? (b ? { ler: 'Ler e ouvir', ver: 'Desenhos', cartoes: 'Memorizar', praticar: 'Praticar', mentalizar: 'Mentalizar', anotar: 'Anotações', relatorio: 'Relatório', oficial: 'Provas e fontes', calcular: 'Calculadora', identificar: 'Identificar inseto' }[b] || D[a].nome : D[a].nome) : NOMES[r] || NOMES.hoje;
   document.getElementById('voltar').hidden = r === 'hoje';
-  const aba = { d: 'curso', q: 'enade', ficha: 'mais', relatorios: 'mais', correcoes: 'mais', fontes: 'mais' }[r] || r;
+  const aba = { d: 'curso', q: 'enade', ficha: 'mais', relatorios: 'mais', correcoes: 'mais', fontes: 'mais', treinar: 'hoje' }[r] || r;
+  document.body.classList.toggle('primeira', !M.visto && r === 'hoje');
   document.querySelectorAll('nav a').forEach(x => x.classList.toggle('on', x.hash === '#/' + aba));
   if (r === 'd') telaDisc(a, b, c);
   else if (r === 'curso') telaCurso();
@@ -463,4 +550,9 @@ document.getElementById('voltar').onclick = () => history.length > 1 ? history.b
 window.addEventListener('hashchange', rota);
 aplicarAparencia();
 rota();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const tinha = !!navigator.serviceWorker.controller;
+  let recarregou = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (tinha && !recarregou) { recarregou = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
