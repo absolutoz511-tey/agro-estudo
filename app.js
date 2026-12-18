@@ -7,7 +7,7 @@ const DIA = 864e5, hoje = () => Math.floor((Date.now() - new Date().getTimezoneO
 
 /* ---------- memória do aparelho ---------- */
 const CHAVE = 'agro-ingrid-v1';
-const inicial = () => ({ modulo: 7, cartas: {}, quiz: {}, enade: {}, rel: [], notas: {}, nome: '', passos: {}, visto: 0, ultima: '', fonte: 18, tema: '', voz: 1, dias: [] });
+const inicial = () => ({ modulo: 7, cartas: {}, quiz: {}, enade: {}, itens: {}, rel: [], notas: {}, nome: '', passos: {}, visto: 0, ultima: '', fonte: 18, tema: '', voz: 1, dias: [] });
 let M;
 try { M = Object.assign(inicial(), JSON.parse(localStorage.getItem(CHAVE))); } catch { M = inicial(); }
 function salvar() {
@@ -29,8 +29,15 @@ function marcarCarta(k, lembrou) {
   M.cartas[k] = { caixa, dia: hoje() + INTERVALO[caixa] };
   estudou();
 }
-const cartasDe = id => D[id].c.map((c, i) => ({ k: id + ':' + i, d: id, p: c[0], r: c[1] }));
-const quizDe = id => D[id].q.map((q, i) => ({ k: id + ':' + i, d: id, ...q }));
+/* cada pergunta: o[0] é a certa, x explica a certa, w explica cada errada */
+const cartasDe = id => D[id].c.map((c, i) => ({ k: id + ':' + i, d: id, p: c[0], r: c[1], x: c[2], o: [c[1], ...c[3].map(e => e[0])], w: c[3].map(e => e[1]) }));
+const quizDe = id => D[id].q.map((q, i) => ({ k: id + ':' + i, d: id, quiz: true, ...q }));
+function registrar(q, ok) {
+  if (!q.quiz) return marcarCarta(q.k, ok);
+  M.quiz[q.k] = ok ? 1 : 0;
+  if (!ok || M.cartas['q/' + q.k]) marcarCarta('q/' + q.k, ok);
+  estudou();
+}
 function progresso(id) {
   const total = D[id].c.length + D[id].q.length;
   const feito = cartasDe(id).filter(c => M.cartas[c.k]?.caixa > 0).length + quizDe(id).filter(q => M.quiz[q.k]).length;
@@ -72,88 +79,92 @@ tela.addEventListener('click', e => { if (e.target.matches('img.q')) return void
 const mostrar = (html, a = {}) => { acoes = a; tela.innerHTML = html; };
 const barra = p => `<div class="barra" role="progressbar" aria-valuenow="${p}"><i style="width:${p}%"></i></div>`;
 
-/* ---------- jogos: cartões, quiz, V ou F, ligar, ordenar ---------- */
-function cartoes(alvo, lista, fim, aoFim) {
-  let i = 0, virada = false, acertos = 0;
-  const desenha = () => {
-    const c = lista[i];
-    if (!c) { aoFim?.(); return alvo.innerHTML = `<div class="carta destaque"><h3>Terminou 🌱</h3><p>Você lembrou ${acertos} de ${lista.length}. As que errou voltam hoje; as outras voltam em alguns dias.</p>${fim || ''}</div>`; }
-    alvo.innerHTML = `<p class="fraco">Cartão ${i + 1} de ${lista.length} · ${esc(D[c.d].nome)}</p>
-      <div class="carta flash" data-a="virar">${virada ? `<p class="fraco">${esc(c.p)}</p><p><b>${esc(c.r)}</b></p>` : `<p>${esc(c.p)}</p><span class="fraco">Responda em voz alta e toque para virar</span>`}</div>
-      <div class="linha">${virada ? '<button class="btn" data-a="errei">Errei</button><button class="btn pri" data-a="lembrei">Lembrei</button>' : '<button class="btn pri" data-a="virar">Virar</button>'}<button class="btn" data-a="ouvir">🔊</button></div>`;
-  };
-  const passo = ok => { marcarCarta(lista[i].k, ok); if (ok) acertos++; i++; virada = false; desenha(); };
-  Object.assign(acoes, { virar: () => { virada = !virada; desenha(); }, lembrei: () => passo(true), errei: () => passo(false),
-    ouvir: () => falar([{ t: virada ? lista[i].r : lista[i].p }], 'Cartão') });
-  desenha();
-}
-function quiz(alvo, lista, aoFim) {
-  let i = 0, certas = 0, ops, resp;
+/* ---------- jogos: perguntas, V ou F, ligar, ordenar ---------- */
+const analise = (ok, titulo, porque) => `<div class="ana ${ok ? 'ok' : ''}"><b>${titulo}</b><span>${esc(porque)}</span></div>`;
+function perguntas(alvo, lista, { fim = '', aoFim } = {}) {
+  let i = 0, certas = 0, ops, resp = null, erradas = [];
   const desenha = () => {
     const q = lista[i];
-    if (!q) return alvo.innerHTML = `<div class="carta destaque"><h3>${certas} de ${lista.length} certas 🌱</h3>${aoFim?.() || ''}</div>`;
-    ops ||= mistura(q.o);
-    alvo.innerHTML = `<p class="fraco">Questão de treino ${i + 1} de ${lista.length} · escrita por IA · ${esc(D[q.d].nome)}</p>
+    if (!q) {
+      aoFim?.();
+      alvo.innerHTML = `<div class="carta destaque"><h3>${certas} de ${lista.length} certas 🌱</h3>
+        <p>${erradas.length ? 'As que você errou estão logo abaixo e voltam na revisão.' : 'Você acertou todas!'}</p>
+        ${erradas.length ? '<button class="btn pri bloco" data-a="refazer">Refazer só as que errei</button>' : ''}${fim}</div>
+        ${erradas.length ? '<h2>Onde você errou</h2>' + erradas.map(e => `<div class="carta"><p><b>${esc(e.p)}</b></p>${analise(true, 'Certa: ' + esc(e.o[0]), e.x)}</div>`).join('') : ''}`;
+      return;
+    }
+    ops ||= mistura(q.o.map((_, n) => n));
+    const certa = ops.indexOf(0), ok = resp != null && ops[resp] === 0;
+    alvo.innerHTML = `<p class="passo">Pergunta ${i + 1} de ${lista.length}</p>${barra(Math.round(100 * i / lista.length))}
       <div class="carta"><button class="ouvir" data-a="ouvirq" aria-label="Ouvir">🔊</button><p><b>${esc(q.p)}</b></p>
-      ${ops.map((o, n) => `<button class="op ${resp == null ? '' : o === q.o[0] ? 'certa' : n === resp ? 'errada' : ''}" data-a="resp" data-n="${n}">${'ABCD'[n]}) ${esc(o)}</button>`).join('')}
-      ${resp == null ? '' : `<p>${ops[resp] === q.o[0] ? '✅ Isso!' : '❌ A certa é: ' + esc(q.o[0])} ${esc(q.x)}</p><button class="btn pri bloco" data-a="prox">Próxima</button>`}</div>`;
+      ${ops.map((o, n) => `<button class="op ${resp == null ? '' : o === 0 ? 'certa' : n === resp ? 'errada' : ''}" data-a="resp" data-n="${n}">${'ABCD'[n]}) ${esc(q.o[o])}</button>`).join('')}
+      ${resp == null ? '<p class="fraco">Toque na resposta. Pode chutar: o erro também ensina.</p>'
+        : `<p class="resultado" id="retorno">${ok ? '✅ Acertou!' : '❌ Errado. A certa é a letra ' + 'ABCD'[certa] + '.'}</p>
+        ${ops.map((o, n) => analise(o === 0, `${'ABCD'[n]}) ${o === 0 ? 'Certa' : 'Errada'}${n === resp ? ' · você marcou' : ''}`, o === 0 ? q.x : q.w[o - 1])).join('')}
+        <button class="btn pri bloco" data-a="prox">${i === lista.length - 1 ? 'Ver resultado' : 'Próxima'} →</button>`}</div>
+      <p class="fraco">${esc(D[q.d].nome)} · pergunta e explicação escritas por IA</p>`;
   };
   Object.assign(acoes, {
-    resp: b => { if (resp != null) return; resp = +b.dataset.n; const ok = ops[resp] === lista[i].o[0]; if (ok) certas++; M.quiz[lista[i].k] = ok ? 1 : 0; estudou(); desenha(); },
-    prox: () => { i++; ops = resp = null; desenha(); },
-    ouvirq: () => falar([{ t: lista[i].p }, ...ops.map((o, n) => ({ t: 'Letra ' + 'ABCD'[n] + '. ' + o }))], 'Questão') });
+    resp: b => { if (resp != null) return; resp = +b.dataset.n; const q = lista[i], ok = ops[resp] === 0; if (ok) certas++; else erradas.push(q); registrar(q, ok); desenha(); document.getElementById('retorno').scrollIntoView({ block: 'nearest' }); },
+    prox: () => { parar(); i++; ops = null; resp = null; desenha(); window.scrollTo(0, 0); },
+    refazer: () => { lista = mistura(erradas); erradas = []; i = 0; certas = 0; ops = null; resp = null; desenha(); window.scrollTo(0, 0); },
+    ouvirq: () => falar([{ t: lista[i].p }, ...ops.map((o, n) => ({ t: 'Letra ' + 'ABCD'[n] + '. ' + lista[i].o[o] }))], 'Pergunta') });
   desenha();
 }
 function verdadeiroFalso(alvo, id) {
   const lista = mistura(cartasDe(id)).map(c => {
-    const outras = D[id].c.map(x => x[1]).filter(r => r !== c.r);
-    const certo = !outras.length || Math.random() < .5;
-    return { ...c, mostrada: certo ? c.r : mistura(outras)[0], certo };
+    const n = Math.random() < .5 ? 0 : 1 + (Math.random() * c.w.length | 0);
+    return { ...c, n, certo: n === 0 };
   });
   let i = 0, ok = 0, dada = null;
   const desenha = () => {
     const c = lista[i];
     if (!c) return alvo.innerHTML = `<div class="carta destaque"><h3>${ok} de ${lista.length} certas</h3></div>`;
-    alvo.innerHTML = `<p class="fraco">Verdadeiro ou falso ${i + 1} de ${lista.length}</p><div class="carta"><p class="fraco">${esc(c.p)}</p><p><b>${esc(c.mostrada)}</b></p>
+    alvo.innerHTML = `<p class="passo">Verdadeiro ou falso ${i + 1} de ${lista.length}</p><div class="carta"><p class="fraco">${esc(c.p)}</p><p><b>${esc(c.o[c.n])}</b></p>
       ${dada == null ? '<div class="linha"><button class="btn" data-a="v">Verdadeiro</button><button class="btn" data-a="f">Falso</button></div>'
-        : `<p>${dada === c.certo ? '✅ Acertou.' : '❌ Errou.'} Resposta certa: <b>${esc(c.r)}</b></p><button class="btn pri bloco" data-a="segue">Próxima</button>`}</div>`;
+        : `<p class="resultado">${dada === c.certo ? '✅ Acertou.' : '❌ Errado.'} A frase é ${c.certo ? 'verdadeira' : 'falsa'}.</p>
+        ${c.certo ? '' : analise(false, 'Por que está errada', c.w[c.n - 1])}${analise(true, 'Certa: ' + esc(c.r), c.x)}
+        <button class="btn pri bloco" data-a="segue">Próxima →</button>`}</div>`;
   };
-  const dar = v => { dada = v; if (v === lista[i].certo) ok++; estudou(); desenha(); };
+  const dar = v => { dada = v; const c = lista[i]; if (v === c.certo) ok++; registrar(c, v === c.certo); desenha(); };
   Object.assign(acoes, { v: () => dar(true), f: () => dar(false), segue: () => { i++; dada = null; desenha(); } });
   desenha();
 }
 function ligar(alvo, id) {
   const pares = mistura(D[id].c).slice(0, 4), direita = mistura(pares.map((_, i) => i));
-  const feitos = new Set(); let sel = null, msg = 'Toque numa pergunta e depois na resposta dela.';
+  const feitos = new Set(); let sel = null, msg = 'Toque numa pergunta e depois na resposta dela.', nota = '';
   const desenha = () => {
-    alvo.innerHTML = `<p class="fraco">${feitos.size === pares.length ? '🌱 Tudo ligado!' : msg}</p>
+    alvo.innerHTML = `<p class="passo">${feitos.size === pares.length ? '🌱 Tudo ligado!' : msg}</p>${nota}
       ${pares.map((p, i) => `<button class="op ${feitos.has(i) ? 'certa' : sel === i ? 'marcada' : ''}" data-a="esq" data-n="${i}">${esc(p[0])}</button>`).join('')}
       <h2>Respostas</h2>${direita.map(i => `<button class="op ${feitos.has(i) ? 'certa' : ''}" data-a="dir" data-n="${i}">${esc(pares[i][1])}</button>`).join('')}`;
   };
   Object.assign(acoes, {
     esq: b => { if (!feitos.has(+b.dataset.n)) { sel = +b.dataset.n; msg = 'Agora toque na resposta.'; desenha(); } },
-    dir: b => { if (sel == null) return; const n = +b.dataset.n; if (pares[n][1] === pares[sel][1]) { feitos.add(sel); msg = '✅ Certo.'; estudou(); } else msg = '❌ Não é essa. Tente de novo.'; sel = null; desenha(); } });
+    dir: b => {
+      if (sel == null) return;
+      const n = +b.dataset.n;
+      if (pares[n][1] === pares[sel][1]) { feitos.add(sel); msg = '✅ Certo.'; nota = analise(true, esc(pares[sel][1]), pares[sel][2]); estudou(); }
+      else { msg = '❌ Errado. Tente de novo.'; nota = analise(false, 'Essa resposta é de outra pergunta', `“${pares[n][1]}” responde: ${pares[n][0]}`); }
+      sel = null; desenha(); window.scrollTo(0, 0);
+    } });
   desenha();
 }
 function ordenar(alvo, id) {
   const e = mistura(D[id].e)[0];
   let ordem = mistura(e.p.map((_, i) => i)), feito = 0, msg = 'Toque nos passos na ordem certa.';
   const desenha = () => {
-    alvo.innerHTML = `<div class="carta"><h3>${esc(e.n)}</h3><p class="fraco">${feito === e.p.length ? '🌱 Ordem completa!' : msg}</p>
+    alvo.innerHTML = `<div class="carta"><h3>${esc(e.n)}</h3><p>${feito === e.p.length ? '🌱 Ordem completa!' : esc(msg)}</p>
       <ol class="passos">${e.p.slice(0, feito).map(p => `<li>${esc(p)}</li>`).join('')}</ol>
       ${ordem.filter(i => i >= feito).map(i => `<button class="op" data-a="passo" data-n="${i}">${esc(e.p[i])}</button>`).join('')}</div>`;
   };
-  acoes.passo = b => { if (+b.dataset.n === feito) { feito++; msg = '✅ Isso.'; estudou(); } else msg = '❌ Esse vem depois.'; desenha(); };
+  acoes.passo = b => {
+    const n = +b.dataset.n;
+    if (n === feito) { feito++; msg = '✅ Isso.'; estudou(); }
+    else msg = `❌ Errado: “${e.p[n]}” é o passo ${n + 1}. Agora falta o passo ${feito + 1}${feito ? ', que vem depois de “' + e.p[feito - 1] + '”' : ', o que começa tudo'}.`;
+    desenha();
+  };
   desenha();
 }
-function explicar(alvo, id) {
-  const t = mistura(D[id].t)[0];
-  alvo.innerHTML = `<div class="carta"><h3>Explique: ${esc(t[0])}</h3><p class="fraco">Escreva como se ensinasse uma colega. Depois compare.</p>
-    <textarea id="minha" aria-label="Minha explicação"></textarea><button class="btn pri bloco" data-a="comparar">Comparar</button><div id="comp"></div></div>`;
-  acoes.comparar = () => { estudou(); alvo.querySelector('#comp').innerHTML = `<div class="aviso">${esc(t[1])}</div><p class="fraco">O que faltou na sua? Guarde em uma frase nas anotações.</p><button class="btn bloco" data-a="outro">Outro assunto</button>`; };
-  acoes.outro = () => explicar(alvo, id);
-}
-
 /* ---------- desenhos ---------- */
 const FIG = {
   entomologia: ['O corpo de um inseto', `<svg class="fig" viewBox="0 0 340 250" role="img" aria-label="Inseto visto de cima com cabeça, tórax e abdômen">
@@ -212,7 +223,7 @@ function chave(alvo, no = 'i') {
 /* ---------- matérias: ícone, cor e caminho de estudo ---------- */
 const ICONE = {gestao_ambiental:'🌎',direito:'⚖️',ia_empreend:'💡',gestao_rural:'📊',metodologia:'🔬',comercializacao:'🛒',desenho:'📐',intro_agro:'👩‍🌾',cidadania:'🤝',bio_vegetal:'🌿',calculo_fisica:'🧮',edafologia:'🟤',libras:'🤟',entomologia:'🐞',quimica:'🧪',ingles:'💬',geotec:'🛰️',morfologia:'🍃',espanhol:'🗨️',fertilidade:'🌱',conservacao:'⛰️',bioquimica:'🧬',mecanizacao:'🚜',fisiologia:'🌻',quimica_agricola:'⚗️',microbiologia:'🦠',anatomia_animal:'🐄',zootecnia:'🐂',estatistica:'📈',horticultura:'🥬',hidraulica:'💧',genetica:'🧬',culturas1:'🌽',fitopatologia:'🍂',tecnologia_prod:'🏭',sementes:'🌰',estagio1:'📓',extensao:'📣',agrometeo:'⛅',estagio2:'📔',plantas_invasoras:'🌾',silvicultura:'🌲',culturas2:'☕',tcc1:'📝',fruticultura:'🍊',paisagismo:'🌷',tcc2:'🎓'};
 const COR = id => `--m:${(Object.keys(D).indexOf(id) * 47 + 90) % 360}`;
-const PASSOS = [['ler', '📖', 'Ler e ouvir', 'Um assunto por vez'], ['ver', '🖼️', 'Ver os desenhos', 'Esquemas que resumem'], ['cartoes', '🃏', 'Memorizar', 'Cartões de pergunta e resposta'], ['praticar', '✏️', 'Praticar', 'Questões de treino']];
+const PASSOS = [['ler', '📖', 'Ler e ouvir', 'Um assunto por vez'], ['ver', '🖼️', 'Ver os desenhos', 'Esquemas que resumem'], ['cartoes', '🃏', 'Memorizar', 'Marque a resposta certa'], ['praticar', '✏️', 'Praticar', 'Questões de treino']];
 const feitos = id => PASSOS.filter(p => M.passos[id]?.[p[0]]).length;
 function concluir(id, passo) { (M.passos[id] ||= {})[passo] = 1; estudou(); }
 const proximoPasso = id => PASSOS.find(p => !M.passos[id]?.[p[0]]);
@@ -223,7 +234,7 @@ function botaoSeguinte(id, passo) {
 }
 tela.addEventListener('click', e => { const a = e.target.closest('a[data-troca]'); if (a) { e.preventDefault(); location.replace(a.getAttribute('href')); } });
 const cartaDisc = id => `<a class="materia" style="${COR(id)}" href="#/d/${id}"><span class="ico">${ICONE[id]}</span><span class="txt"><b>${esc(D[id].nome)}</b><small>${feitos(id) === 4 ? '✅ Concluída' : feitos(id) ? `${feitos(id)} de 4 passos` : 'Começar'}</small>${barra(feitos(id) * 25)}</span><span class="seta">›</span></a>`;
-const vencidas = () => Object.keys(D).flatMap(cartasDe).filter(c => vencida(c.k));
+const vencidas = () => Object.keys(D).flatMap(id => [...cartasDe(id), ...quizDe(id)]).filter(c => vencida(c.quiz ? 'q/' + c.k : c.k));
 
 /* ---------- primeira vez e início ---------- */
 let instalador = null;
@@ -246,7 +257,7 @@ function telaHoje() {
   const h = new Date().getHours(), s = sequencia();
   mostrar(`<p class="ola">${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}, Ingrid 🌱${s > 1 ? ` <span class="fraco">· ${s} dias seguidos</span>` : ''}</p>
     <a class="agora" href="#/d/${id}/${p[0]}"><small>Continue daqui</small><b>${ICONE[id]} ${esc(D[id].nome)}</b><span>${p[1]} ${p[2]} →</span></a>
-    ${n ? `<a class="btn bloco" href="#/treinar/revisao">🔁 Revisar ${n} cartão(ões) de hoje</a>` : ''}
+    ${n ? `<a class="btn bloco" href="#/treinar/revisao">🔁 Revisar o que errei ou está na hora (${n})</a>` : ''}
     <h2>Suas matérias agora</h2>${mod.d.map(cartaDisc).join('')}
     <p class="centro"><a href="#/curso">Ver todas as matérias do curso</a></p>
     <h2>Anotar no campo</h2><div class="grade"><a class="atalho" href="#/ficha/solo"><span>🟤</span>Ficha de solo</a><a class="atalho" href="#/ficha/inseto"><span>🐞</span>Ficha de inseto</a></div>
@@ -310,13 +321,13 @@ function telaDisc(id, aba, modo) {
     alvo.innerHTML = `${figura(id)}${d.e.map(esquema).join('')}<button class="btn pri bloco" data-a="visto">Entendi os desenhos ✓</button><div id="depois"></div>`;
     acoes.visto = b => { concluir(id, 'ver'); b.hidden = true; document.getElementById('depois').innerHTML = botaoSeguinte(id, 'ver'); };
   } else if (aba === 'cartoes') {
-    cartoes(alvo, mistura(cartasDe(id)), botaoSeguinte(id, 'cartoes'), () => concluir(id, 'cartoes'));
+    perguntas(alvo, mistura(cartasDe(id)), { fim: botaoSeguinte(id, 'cartoes'), aoFim: () => concluir(id, 'cartoes') });
   } else if (aba === 'praticar') {
-    const jogos = [['vf', '⚖️', 'Verdadeiro ou falso'], ['ligar', '🔗', 'Ligar pares'], ['ordem', '🔢', 'Pôr em ordem'], ['explicar', '🗣️', 'Explicar']];
+    const jogos = [['vf', '⚖️', 'Verdadeiro ou falso'], ['ligar', '🔗', 'Ligar pares'], ['ordem', '🔢', 'Pôr em ordem']];
     if (!modo) {
-      quiz(alvo, mistura(quizDe(id)), () => { concluir(id, 'praticar'); return `${botaoSeguinte(id, 'praticar')}<h2>Outros jeitos de treinar</h2><div class="grade">${jogos.map(j => `<a class="atalho" href="#/d/${id}/praticar/${j[0]}"><span>${j[1]}</span>${j[2]}</a>`).join('')}</div>`; });
+      perguntas(alvo, mistura(quizDe(id)), { aoFim: () => concluir(id, 'praticar'), fim: `${botaoSeguinte(id, 'praticar')}<h2>Outros jeitos de treinar</h2><div class="grade">${jogos.map(j => `<a class="atalho" href="#/d/${id}/praticar/${j[0]}"><span>${j[1]}</span>${j[2]}</a>`).join('')}</div>` });
     } else {
-      ({ vf: () => verdadeiroFalso(alvo, id), ligar: () => ligar(alvo, id), ordem: () => ordenar(alvo, id), explicar: () => explicar(alvo, id) })[modo]?.();
+      ({ vf: () => verdadeiroFalso(alvo, id), ligar: () => ligar(alvo, id), ordem: () => ordenar(alvo, id) })[modo]?.();
       alvo.insertAdjacentHTML('afterend', `<a class="btn bloco" href="#/d/${id}">Voltar para a matéria</a>`);
     }
   } else if (aba === 'mentalizar') {
@@ -351,7 +362,7 @@ function telaTreinar() {
   mostrar('<div id="jogo"></div>');
   let lista = vencidas();
   if (!lista.length) lista = C.modulos[M.modulo - 1].d.flatMap(cartasDe);
-  cartoes(document.getElementById('jogo'), mistura(lista).slice(0, 15), '<a class="btn pri bloco" href="#/hoje">Voltar ao início</a>');
+  perguntas(document.getElementById('jogo'), mistura(lista).slice(0, 10), { fim: '<a class="btn bloco" href="#/hoje">Voltar ao início</a>' });
 }
 
 /* ---------- ENADE ---------- */
@@ -370,6 +381,31 @@ function telaEnade(ano = '2023', parte = 'esp') {
     <a class="btn pri bloco" href="#/q/${livre.id}">▶ Responder a próxima</a>
     <p class="fraco centro">Ou escolha o número:</p><div class="numeros">${qs.map(q => `<a class="${marcaQ(q)}" href="#/q/${q.id}">${q.disc ? 'D' : ''}${+q.id.slice(-2)}</a>`).join('')}</div>`);
 }
+function comentario(q, marcada) {
+  const c = C.coment[q.id];
+  const nota = '<p class="fraco">Explicação escrita por IA para estudo, conferida com o gabarito. Não é do Inep.</p>';
+  if (c.x) return `<div class="aviso">${esc(c.x)}</div>`;
+  if (c.s) {
+    const meus = c.s['ABCDE'.indexOf(marcada)].split(',');
+    return `<h3>Frase por frase</h3>${c.i.map(([n, v, t]) => analise(v, `${n} · ${v ? 'Certa' : 'Errada'}${v && !meus.includes(n) ? ' · você deixou de fora' : !v && meus.includes(n) ? ' · você marcou como certa' : ''}`, t)).join('')}
+      <p><b>Certas: ${c.s['ABCDE'.indexOf(q.g)].replace(/,/g, ', ')}. Por isso a letra é ${q.g}.</b> Você marcou ${marcada} (${meus.join(', ')}).</p>${nota}`;
+  }
+  if (c.i) return `<h3>Uma de cada vez</h3>${c.i.map(([n, v, t]) => analise(v, `Asserção ${n} · ${v ? 'Verdadeira' : 'Falsa'}`, t)).join('')}
+    ${c.f ? `<p>${esc(c.f)}</p>` : ''}<p><b>A letra certa é ${q.g}.</b> Você marcou ${marcada}.</p>${nota}`;
+  return `<h3>Letra por letra</h3>${'ABCDE'.split('').map(l => analise(l === q.g, `${l}) ${l === q.g ? 'Certa' : 'Errada'}${l === marcada ? ' · você marcou' : ''}`, c.a[l])).join('')}${nota}`;
+}
+function conferirDiscursiva(q) {
+  const itens = C.coment[q.id].d, meus = M.itens[q.id] || [];
+  return `<details class="carta" id="conferir"><summary>✔️ Conferir minha resposta</summary><p>Marque o que a sua resposta tem. O que ficar sem marcar é o que faltou.</p>
+    ${itens.map((t, n) => `<label class="item"><input type="checkbox" data-item="${n}" ${meus[n] ? 'checked' : ''}> <span>${esc(t)}</span></label>`).join('')}
+    <p class="resultado" id="nota-d" aria-live="polite"></p><p class="fraco">Lista escrita por IA como guia. A resposta esperada oficial está abaixo.</p></details>`;
+}
+function ligarDiscursiva(q) {
+  const caixas = [...document.querySelectorAll('[data-item]')];
+  const conta = () => { const n = caixas.filter(x => x.checked).length; document.getElementById('nota-d').textContent = `${n} de ${caixas.length} pontos.`; };
+  caixas.forEach(x => x.onchange = () => { (M.itens[q.id] ||= [])[+x.dataset.item] = x.checked ? 1 : 0; estudou(); conta(); });
+  conta();
+}
 function telaQuestao(id) {
   const q = window.ENADE.find(x => x.id === id);
   const ano = window.ENADE.find(x => x.id === q?.ano + '-padrao');
@@ -379,17 +415,17 @@ function telaQuestao(id) {
   const desenha = () => {
     const r = M.enade[id];
     let resposta;
-    if (q.disc) resposta = `<label for="disc">Minha resposta</label><textarea id="disc">${esc(r)}</textarea><details><summary>Ver a resposta oficial esperada</summary>${ano.padrao.map(p => `<div class="rolar"><img class="q" loading="lazy" src="${p}" alt="Padrão de resposta oficial do Inep"></div>`).join('')}</details>`;
-    else if (q.g === 'ANULADA') resposta = '<div class="aviso">Questão <b>anulada</b> no gabarito oficial. Vale só a leitura.</div>';
+    if (q.disc) resposta = `<label for="disc">Minha resposta</label><textarea id="disc">${esc(r)}</textarea>${conferirDiscursiva(q)}<details class="carta"><summary>Ver a resposta oficial esperada</summary>${ano.padrao.map(p => `<div class="rolar"><img class="q" loading="lazy" src="${p}" alt="Padrão de resposta oficial do Inep"></div>`).join('')}</details>`;
+    else if (q.g === 'ANULADA') resposta = comentario(q);
     else resposta = `<p class="passo">Qual a sua resposta?</p><div class="letras">${'ABCDE'.split('').map(l => `<button class="${r == null ? '' : l === q.g ? 'certa' : l === r ? 'errada' : ''}" data-a="marca" data-l="${l}">${l}</button>`).join('')}</div>
-      ${r == null ? '' : `<p class="resultado">${r === q.g ? '✅ Acertou!' : '❌ A certa é a ' + q.g + '.'} <button class="btn" data-a="refaz">Refazer</button></p>`}`;
+      ${r == null ? '' : `<p class="resultado">${r === q.g ? '✅ Acertou!' : '❌ Errado. A certa é a ' + q.g + '.'} <button class="btn" data-a="refaz">Refazer</button></p>${comentario(q, r)}`}`;
     mostrar(`<p class="passo">${nomeQ(q)}</p>${q.img.map(p => `<div class="rolar"><img class="q" src="${p}" alt="${nomeQ(q)}, imagem do caderno original"></div>`).join('')}
       <p class="fraco centro">🔍 Toque na imagem para aumentar</p>${resposta}
       ${prox ? `<a class="btn ${r != null || q.disc || q.g === 'ANULADA' ? 'pri' : ''} bloco" href="#/q/${prox.id}" data-troca>Próxima questão →</a>` : ''}
       <p class="fraco centro">Fonte: Inep. <a href="${ano.urls[0]}" target="_blank" rel="noopener">Prova</a> · <a href="${ano.urls[1]}" target="_blank" rel="noopener">Gabarito</a> · <a href="${ano.urls[2]}" target="_blank" rel="noopener">Padrão</a></p>`,
       { marca: b => { if (M.enade[id] != null) return; M.enade[id] = b.dataset.l; estudou(); desenha(); }, refaz: () => { delete M.enade[id]; salvar(); desenha(); } });
     const t = document.getElementById('disc');
-    if (t) t.oninput = () => { M.enade[id] = t.value; salvar(); };
+    if (t) { t.oninput = () => { M.enade[id] = t.value; salvar(); }; ligarDiscursiva(q); }
   };
   desenha();
 }

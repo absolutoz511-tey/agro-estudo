@@ -36,7 +36,6 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 .op.certa{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,var(--carta))}
 .op.errada{border-color:var(--erro);background:color-mix(in srgb,var(--erro) 14%,var(--carta))}
 .op.marcada{border-color:var(--verde);background:var(--suave)}
-.flash{min-height:220px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;font-size:1.15rem;cursor:pointer}
 input,textarea,select{width:100%;font:inherit;padding:11px 12px;border-radius:12px;border:1px solid var(--borda);background:var(--carta);color:var(--txt);min-height:48px}
 textarea{min-height:110px;resize:vertical}
 label{display:block;font-weight:600;font-size:.9rem;margin:12px 0 4px}
@@ -120,6 +119,14 @@ textarea.alta{min-height:45vh}
 .resultado{font-weight:700;font-size:1.05rem}
 button.atalho{font:inherit;font-weight:600;font-size:.92rem;cursor:pointer;color:var(--txt)}
 img.folha{width:100%;height:auto;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.25);margin:10px 0}
-.flash{min-height:280px;border-radius:22px}
+
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--verde);outline-offset:2px}
+
+/* explicação do certo e do errado */
+.ana{border-left:5px solid var(--erro);background:color-mix(in srgb,var(--erro) 9%,var(--carta));border-radius:10px;padding:10px 12px;margin:8px 0}
+.ana.ok{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 11%,var(--carta))}
+.ana b{display:block;margin-bottom:2px}
+.ana span{display:block;overflow-wrap:anywhere}
+.item{display:flex;gap:10px;align-items:flex-start;padding:8px 0;min-height:44px}
+.item input{width:24px;height:24px;min-height:0;flex:none;margin:2px 0 0}
