@@ -177,3 +177,56 @@ body.jogando #player{bottom:calc(92px + env(safe-area-inset-bottom))}
 .grade.tres .atalho{font-size:.78rem;padding:10px 6px}
 .item input{accent-color:var(--verde)}
 #player span{flex:1;min-width:0}
+
+/* ---------- jardim: visual de jogo e flores (18/12/2026) ---------- */
+body{font-family:Nunito,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:url(fundo.svg) repeat;background-size:360px 640px;opacity:.16}
+header h1{font-weight:800}
+h2{font-weight:800}
+.btn{font-weight:800;border-width:2px;box-shadow:0 4px 0 var(--borda);transition:transform .08s,box-shadow .08s}
+.btn.pri{box-shadow:0 5px 0 color-mix(in srgb,var(--verde) 60%,#000)}
+.btn:active:not([disabled]),.atalho:active,.materia:active,.op.alt:active:not([disabled]){transform:translateY(3px);box-shadow:none}
+.btn.bloco{margin:8px 0 12px}
+.acao .btn.bloco{margin:0}
+.carta,.materia,.atalho,.caminho a,.leitura,.bloco-x{border-width:2px}
+.materia,.atalho,.op.alt{box-shadow:0 4px 0 var(--borda);transition:transform .08s,box-shadow .08s}
+.op.alt{margin:12px 0;font-weight:600}
+.op.alt.marcada{box-shadow:0 4px 0 var(--verde);transform:translateY(-1px)}
+.op.alt.certa{box-shadow:0 4px 0 var(--ok);animation:pula .45s}
+.op.alt.errada{box-shadow:0 4px 0 var(--erro);animation:treme .4s}
+.op.alt.apagada{box-shadow:none}
+.enunciado{font-weight:800}
+.agora{position:relative;overflow:hidden;background:linear-gradient(135deg,var(--verde),color-mix(in srgb,var(--verde) 68%,#0b3d2c));box-shadow:0 6px 0 color-mix(in srgb,var(--verde) 55%,#000);border-radius:26px}
+.agora b{font-weight:800}
+.barra{height:14px}
+.barra i{border-radius:9px;background:linear-gradient(180deg,color-mix(in srgb,var(--verde) 65%,#fff),var(--verde) 55%);transition:width .5s}
+.materia .barra{height:8px}
+.jardim{background:var(--carta);border:2px solid var(--borda);border-radius:22px;padding:14px;margin:14px 0}
+.jardim p{font-size:.88rem;color:var(--fraco);margin:6px 0 0}
+.canteiro{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-end;min-height:46px;margin-top:8px;border-bottom:8px solid #8a5a33;border-radius:0 0 8px 8px;padding:0 4px 2px}
+.canteiro svg{width:30px;height:34px}
+.canteiro .broto{font-size:1.5rem;line-height:1.2;animation:balanca 2.4s ease-in-out infinite}
+nav a b svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+nav a b{display:block;margin:0 auto;width:56px;border-radius:14px;padding:2px 0}
+nav a.on b{background:var(--suave)}
+#tela.entra{animation:entra .28s ease-out}
+.nota-final{animation:pula .6s}
+.chuva{position:fixed;inset:0;pointer-events:none;z-index:20;overflow:hidden}
+.chuva i{position:absolute;top:-20px;width:13px;height:18px;border-radius:80% 0 80% 0;box-shadow:0 0 0 1px rgba(0,0,0,.12);animation:cai 1.7s ease-in forwards}
+#recado{border:0;background:transparent;padding:0 14px;width:min(100%,420px);max-width:100%;max-height:100dvh;overflow:auto;text-align:center}
+#recado::backdrop{background:rgba(10,32,16,.82)}
+#recado svg{width:100%;height:auto;max-height:76dvh;display:block;animation:surge .7s cubic-bezier(.2,1.4,.4,1)}
+#recado .letra{font-family:Caveat,"Segoe Print",cursive;font-weight:700;font-size:35px}
+#recado .abre{animation:abre .9s cubic-bezier(.2,1.5,.4,1) backwards;animation-delay:.35s}
+#recado .btn{background:#fffaf0;color:#24502f;border-color:#fffaf0;box-shadow:0 5px 0 #3f8f4a}
+@keyframes pula{40%{transform:scale(1.04)}}
+@keyframes treme{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+@keyframes entra{from{opacity:0;transform:translateY(10px)}}
+@keyframes cai{to{transform:translate(var(--x),105vh) rotate(540deg);opacity:.2}}
+@keyframes surge{from{opacity:0;transform:scale(.6)}}
+@keyframes abre{from{opacity:0;transform:scale(0) rotate(-60deg)}}
+@keyframes balanca{50%{transform:rotate(9deg)}}
+@media (prefers-reduced-motion:reduce){*,#recado svg,#recado .abre{animation:none!important}}
+.canteiro svg{filter:drop-shadow(0 0 1px rgba(60,50,20,.75))}
+@media (prefers-color-scheme:dark){:root:not([data-tema=claro]) body::before{opacity:.09}}
+:root[data-tema=escuro] body::before{opacity:.09}

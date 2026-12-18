@@ -120,6 +120,7 @@ function perguntas(alvo, lista, { fim = '', aoFim, chave = '' } = {}) {
       ${erradas.length ? `<button class="btn pri bloco" data-a="refazer">${erradas.length === 1 ? 'Refazer a que errei' : `Refazer só as ${erradas.length} que errei`}</button>` : ''}${fim}
       ${erradas.length ? '<h2>Onde você errou</h2><p class="fraco">Toque para abrir a explicação.</p>' + erradas.map(e => `<details class="carta erro-item"><summary>${esc(e.p)}</summary>${analise(true, '✓ Certa: ' + esc(e.o[0]), e.x)}${extras(e)}</details>`).join('') : ''}`;
     irTopo();
+    if (pct >= 70) Flores.petalas(40);
   };
   const explicacao = (q, certa) => {
     const marcou = resp >= 0 ? ops[resp] : null, ok = marcou === 0;
@@ -166,6 +167,7 @@ function perguntas(alvo, lista, { fim = '', aoFim, chave = '' } = {}) {
     const q = lista[i], ok = resp >= 0 && ops[resp] === 0;
     if (ok) { certas++; seguidas++; } else { seguidas = 0; erradas.push(q); if (M.vibra) navigator.vibrate?.(120); }
     anotar(q, ok); guardar(i + 1); desenha();
+    if (ok) Flores.petalas(seguidas > 2 ? 26 : 14);
     const r = document.getElementById('retorno'); r.focus({ preventScroll: true }); r.scrollIntoView({ block: 'start', behavior: 'smooth' });
     if (M.autoLer) lerExplicacao();
   };
@@ -357,6 +359,7 @@ function telaHoje() {
     <a class="agora" href="#/d/${id}/${p[0]}"><small>Continue daqui</small><b>${ICONE[id]} ${esc(D[id].nome)}</b><span>${p[1]} ${p[2]} →</span></a>
     ${n ? `<a class="btn bloco" href="#/treinar/revisao">🔁 Revisar o que errei ou está na hora (${n})</a>` : ''}
     <div class="grade tres"><a class="atalho" href="#/treinar/erros"><span>🩹</span>Meus erros (${Object.keys(M.erros).length})</a><a class="atalho" href="#/treinar/salvas"><span>⭐</span>Salvas (${Object.keys(M.salvas).length})</a><a class="atalho" href="#/desempenho"><span>📈</span>Meu desempenho</a></div>
+    ${Flores.jardim(Object.values(M.placar).reduce((t, v) => t + v[0], 0))}
     <h2>Suas matérias agora</h2>${mod.d.map(cartaDisc).join('')}
     <p class="centro"><a href="#/curso">Ver todas as matérias do curso</a></p>
     <h2>Anotar no campo</h2><div class="grade"><a class="atalho" href="#/ficha/solo"><span>🟤</span>Ficha de solo</a><a class="atalho" href="#/ficha/inseto"><span>🐞</span>Ficha de inseto</a></div>
@@ -702,11 +705,13 @@ function rota() {
     '<a class="carta" href="https://www.gov.br/inep/pt-br/areas-de-atuacao/avaliacao-e-exames-educacionais/enade/provas-e-gabaritos" target="_blank" rel="noopener">Provas e gabaritos do ENADE (Inep) ↗</a><a class="carta" href="https://www.unicesumar.edu.br/cursos/graduacao/bacharelado-em-agronomia/semipresencial/" target="_blank" rel="noopener">Grade do curso (UniCesumar) ↗</a>');
   else telaHoje();
   window.scrollTo(0, 0);
+  tela.classList.remove('entra'); void tela.offsetWidth; tela.classList.add('entra');
 }
 document.getElementById('voltar').onclick = () => history.length > 1 ? history.back() : location.hash = '#/hoje';
 window.addEventListener('hashchange', rota);
 aplicarAparencia();
 rota();
+if (!M.recado) Flores.recado();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const tinha = !!navigator.serviceWorker.controller;
   let recarregou = false;

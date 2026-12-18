@@ -9,6 +9,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icone-192.png">
 <link rel="apple-touch-icon" href="icone-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Nunito:wght@400;600;700;800&display=swap">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
@@ -16,13 +18,14 @@
 <main id="tela"></main>
 <div id="player" hidden><span id="player-txt">Lendo…</span><button id="player-voz" aria-label="Mudar a velocidade da voz">1×</button><button id="player-parar">■ Parar</button></div>
 <nav id="nav">
-  <a href="#/hoje"><b>🏠</b>Início</a>
-  <a href="#/curso"><b>📚</b>Matérias</a>
-  <a href="#/enade"><b>🏛️</b>Provas</a>
+  <a href="#/hoje"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5h4v5"/></svg></b>Início</a>
+  <a href="#/curso"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C10 4.5 7 4 3.5 4.5v14C7 18 10 18.5 12 20c2-1.500 5-2 8.500-1.500v-14C17 4 14 4.500 12 6z"/><path d="M12 6v14"/></svg></b>Matérias</a>
+  <a href="#/enade"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.500h10v17l-5-3-5 3z"/><path d="M9.500 9l2 2 3.500-3.500"/></svg></b>Provas</a>
 </nav>
 <script src="dados/curso.js"></script>
 <script src="dados/enade.js"></script>
 <script src="pdf.js"></script>
+<script src="flores.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
